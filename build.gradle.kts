@@ -121,7 +121,7 @@ fun Exec.usePinnedGoEnv() {
 
 
 fun goInputs(workDir: File): List<File> {
-    return listOf(
+    val f = listOf(
             "go.mod",
             "go.sum",
             "cmd",
@@ -129,7 +129,9 @@ fun goInputs(workDir: File): List<File> {
             "pkg"
         )
         .map { workDir.resolve(it) }
-        .filter { it.exists() }
+
+    return f;
+
 }
 
 fun goBinDir(workDir: File): File {
@@ -145,11 +147,11 @@ val goBinaries by configurations.creating {
     isCanBeResolved = false
 }
 
-tasks.register("cleanGo") {
-    delete(layout.buildDirectory)
-    delete(layout.projectDirectory.asFile.resolve("persister").resolve("persister"))
-    delete(layout.projectDirectory.asFile.resolve("orchestrator").resolve("orchestrator"))
-}
+//tasks.register("cleanGo") {
+//    delete(layout.buildDirectory)
+//    delete(layout.projectDirectory.asFile.resolve("persister").resolve("persister"))
+//    delete(layout.projectDirectory.asFile.resolve("orchestrator").resolve("orchestrator"))
+//}
 
 listOf("Orchestrator", "Persister")
     .forEach {
@@ -216,8 +218,8 @@ listOf("Orchestrator", "Persister")
             )
 
             // Gradle caching/up-to-date
-            inputs.files(goInputs)
-            outputs.file(binary)
+//            inputs.files(goInputs)
+//            outputs.file(binary)
         }
 
         tasks.assemble {
