@@ -10,6 +10,7 @@
     <mapping directory="$PROJECT_DIR$/../commit-diff-model" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/../deploy-helm" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/../function-calling" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/../graphql" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/../jpa-persistence" vcs="Git" />
     <mapping directory="$PROJECT_DIR$/../libs-resolver" vcs="Git" />

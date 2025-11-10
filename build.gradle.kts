@@ -140,9 +140,15 @@ fun goBinary(workDir: File): File {
     return workDir.resolve("service")
 }
 
-val goBinaries = configurations.create("goBinaries") {
-    isCanBeConsumed = true
+val goBinaries by configurations.creating {
+    isCanBeConsumed = false
     isCanBeResolved = false
+}
+
+tasks.register("cleanGo") {
+    delete(layout.buildDirectory)
+    delete(layout.projectDirectory.asFile.resolve("persister").resolve("persister"))
+    delete(layout.projectDirectory.asFile.resolve("orchestrator").resolve("orchestrator"))
 }
 
 listOf("Orchestrator", "Persister")

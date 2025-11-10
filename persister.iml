@@ -3,7 +3,9 @@
   <component name="Go" enabled="true" />
   <component name="NewModuleRootManager" inherit-compiler-output="true">
     <exclude-output />
-    <content url="file://$MODULE_DIR$/persister" />
+    <content url="file://$MODULE_DIR$/persister">
+      <excludeFolder url="file://$MODULE_DIR$/persister/pkg" />
+    </content>
     <orderEntry type="sourceFolder" forTests="false" />
   </component>
 </module>
