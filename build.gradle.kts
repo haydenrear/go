@@ -1,0 +1,234 @@
+import org.gradle.internal.extensions.stdlib.toDefaultLowerCase
+import java.net.URI
+import java.security.MessageDigest
+
+group = "com.hayden"
+version = "0.0.1-SNAPSHOT"
+
+plugins {
+    base // gives you `assemble`, `clean`, etc.
+}
+
+
+
+// Change if your Go code is somewhere else
+val workDir = layout.projectDirectory.asFile
+
+// Configure cross-compile target(s) once
+val targetOs  = providers.gradleProperty("GOOS").orElse("linux")
+val targetArch = providers.gradleProperty("GOARCH").orElse("amd64")
+
+
+// ---- Configs (override with -PGO_VERSION=1.23.3 etc.) ----
+val goVersion = providers.gradleProperty("GO_VERSION").orElse("1.25.4")
+val goOs = providers.gradleProperty("GOOS").orElse(
+    when (System.getProperty("os.name").lowercase()) {
+        in listOf("mac os x", "darwin") -> "darwin"
+        in listOf("linux") -> "linux"
+        in listOf("windows") -> "windows"
+        else -> error("Unsupported OS")
+    }
+)
+val goArch = providers.gradleProperty("GOARCH").orElse(
+    when (System.getProperty("os.arch").lowercase()) {
+        "x86_64", "amd64" -> "amd64"
+        "aarch64", "arm64" -> "arm64"
+        else -> error("Unsupported arch")
+    }
+)
+val goSha256 = providers.gradleProperty("GO_SHA256").orNull // optional checksum
+val goBaseUrl = providers.gradleProperty("GO_DIST_URL").orElse("https://go.dev/dl")
+
+// ---- Paths ----
+val cacheDir = layout.buildDirectory.dir("cache/go").get().asFile
+val toolsDir = rootProject.layout.projectDirectory.dir("tools/go").asFile
+val archiveExt = if (goOs.get() == "windows") "zip" else "tar.gz"
+val archiveName = "go${goVersion.get()}.${goOs.get()}-${goArch.get()}.$archiveExt"
+val archiveFile = cacheDir.resolve(archiveName)
+val installDir = toolsDir.resolve("${goVersion.get()}/${goOs.get()}-${goArch.get()}")
+val goRoot = installDir.resolve("go")
+val goBin = if (goOs.get() == "windows") goRoot.resolve("bin/go.exe") else goRoot.resolve("bin/go")
+
+// ---- Helper: checksum ----
+fun sha256(file: java.io.File): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { fis ->
+        val buf = ByteArray(1024 * 64)
+        while (true) {
+            val r = fis.read(buf)
+            if (r <= 0) break
+            md.update(buf, 0, r)
+        }
+    }
+    return md.digest().joinToString("") { "%02x".format(it) }
+}
+
+// ---- Task: download toolchain ----
+val downloadGo = tasks.register("downloadGo") {
+    outputs.file(archiveFile)
+    doLast {
+        cacheDir.mkdirs()
+        if (!archiveFile.exists()) {
+            val url = URI("${goBaseUrl.get()}/$archiveName").toURL()
+            logger.lifecycle("Downloading $url -> $archiveFile")
+            url.openStream().use { input ->
+                archiveFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        } else {
+            logger.lifecycle("Using cached ${archiveFile.name}")
+        }
+        if (!goSha256.isNullOrBlank()) {
+            val actual = sha256(archiveFile)
+            check(actual.equals(goSha256, ignoreCase = true)) {
+                "SHA256 mismatch for ${archiveFile.name}. Expected ${goSha256}, got $actual"
+            }
+            logger.lifecycle("SHA256 verified for ${archiveFile.name}")
+        }
+    }
+}
+
+// ---- Task: extract to tools/go/<version>/<os-arch> ----
+val extractGo = tasks.register<Copy>("extractGo") {
+    dependsOn(downloadGo)
+    from(
+        if (archiveExt == "zip")
+            zipTree(archiveFile)
+        else
+            tarTree(resources.gzip(archiveFile))
+    )
+    into(installDir)
+    // Up-to-date checks
+    inputs.file(archiveFile)
+    outputs.dir(installDir)
+}
+
+// ---- Convenience: ensure toolchain ready ----
+tasks.register("goSetup") {
+    dependsOn(extractGo)
+}
+
+// ---- Wire your existing Go tasks to use the pinned toolchain ----
+// Example goBuild / goTest using the downloaded Go instead of system Go.
+
+fun Exec.usePinnedGoEnv() {
+    // Put pinned GOROOT/bin first
+    environment("GOROOT", goRoot.absolutePath)
+    environment("PATH", "${goRoot.resolve("bin").absolutePath}${java.io.File.pathSeparator}${System.getenv("PATH")}")
+    // Optional per-repo caches
+    environment("GOCACHE", rootProject.layout.projectDirectory.dir(".cache/go-build").asFile.absolutePath)
+    environment("GOMODCACHE", rootProject.layout.projectDirectory.dir(".cache/go-mod").asFile.absolutePath)
+}
+
+
+fun goInputs(workDir: File): List<File> {
+    return listOf(
+            "go.mod",
+            "go.sum",
+            "cmd",
+            "internal",
+            "pkg"
+        )
+        .map { workDir.resolve(it) }
+        .filter { it.exists() }
+}
+
+fun goBinDir(workDir: File): File {
+    return workDir.resolve("bin")
+}
+
+fun goBinary(workDir: File): File {
+    return workDir.resolve("service")
+}
+
+val goBinaries = configurations.create("goBinaries") {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+}
+
+listOf("Orchestrator", "Persister")
+    .forEach {
+
+        val goInputs = goInputs(layout.projectDirectory.dir(it).asFile)
+        val binDir = goBinDir(layout.projectDirectory.dir(it).asFile)
+        val binary = goBinary(layout.projectDirectory.dir(it).asFile)
+
+
+        val goAbsolutePath = goRoot.resolve("bin").resolve("go").absolutePath
+        val goFmtAbsolutePath = goRoot.resolve("bin").resolve("gofmt").absolutePath
+
+        val wd = workDir.resolve(it.lowercase())
+        tasks.register<Exec>("goVersion${it}") {
+            val p = environment.get("PATH")
+            environment("PATH", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/tools/go/1.23.3/darwin-arm64/go/bin:/bin:$p")
+            dependsOn("goSetup")
+            usePinnedGoEnv()
+            commandLine(goAbsolutePath,  "version")
+        }
+
+        tasks.register<Exec>("goModDownload${it}") {
+            dependsOn("goSetup")
+            usePinnedGoEnv()
+            workingDir(wd)
+            commandLine(goAbsolutePath, "mod",  "download")
+            inputs.files(wd.resolve("go.mod"), wd.resolve("go.sum"))
+            outputs.dir(wd.resolve("pkg/mod")) // module cache (best effort)
+        }
+
+        tasks.register<Exec>("goVet${it}") {
+            dependsOn("goSetup")
+            usePinnedGoEnv()
+            workingDir(wd)
+            dependsOn("goModDownload${it}")
+            commandLine(goAbsolutePath, "vet ./...")
+            inputs.files(goInputs)
+        }
+
+        tasks.register<Exec>("goTest${it}") {
+            dependsOn("goSetup")
+            usePinnedGoEnv()
+            workingDir(wd)
+            dependsOn("goModDownload")
+            commandLine(goAbsolutePath, "test ./... -count=1")
+            inputs.files(goInputs)
+        }
+
+        val outFile = layout.buildDirectory.file("bin/${it.lowercase()}")
+
+        val goBuildTask = tasks.register<Exec>("goBuild${it}") {
+            dependsOn("goSetup")
+            usePinnedGoEnv()
+            workingDir(wd)
+            dependsOn("goModDownload${it}")
+            // Static-ish binary, reproducible-ish flags
+            // -s -w strips symbols; adjust ldflags as you like
+            commandLine(
+                goAbsolutePath,
+                "build",
+                "-trimpath",
+                "-ldflags=-s -w",
+                "-o", outFile.get().asFile.absolutePath
+            )
+
+            // Gradle caching/up-to-date
+            inputs.files(goInputs)
+            outputs.file(binary)
+        }
+
+        tasks.assemble {
+            dependsOn("goBuild${it}")
+        }
+
+        val exeExt = if (goOs.get() == "windows") ".exe" else ""
+
+        artifacts {
+            add(goBinaries.name, outFile) {
+                builtBy(goBuildTask)
+                type = if (exeExt.isEmpty()) "bin" else "exe"
+                classifier = "${it.lowercase()}-${goOs.get()}-${goArch.get()}"
+                // Optional: customize logical name users will see
+                name = "service-${it.lowercase()}"
+            }
+        }
+
+    }
+
