@@ -1,12 +1,37 @@
 import org.gradle.internal.extensions.stdlib.toDefaultLowerCase
 import java.net.URI
 import java.security.MessageDigest
+import Com_hayden_docker_gradle.DockerContext
+import org.gradle.kotlin.dsl.getByName
+import org.springframework.boot.gradle.tasks.bundling.BootJar
+import java.nio.file.Paths
 
 group = "com.hayden"
 version = "0.0.1-SNAPSHOT"
 
 plugins {
     base // gives you `assemble`, `clean`, etc.
+    id("com.hayden.docker")
+}
+
+// Docker configuration
+val registryBase = project.property("registryBase") ?: "localhost:5005"
+val enableDocker = project.property("enable-docker")?.toString()?.toBoolean()?.or(false) ?: false
+val buildGoServices = project.property("build-go-services")?.toString()?.toBoolean()?.or(false) ?: false
+
+var dockerImages = arrayOf(
+    DockerContext(
+        "${registryBase}/go-persister",
+        "${project.projectDir}/persister/src/main/docker",
+        "goPersister"
+    )
+)
+
+if (!enableDocker || !buildGoServices)
+    dockerImages = emptyArray<DockerContext>()
+
+wrapDocker {
+    ctx = dockerImages
 }
 
 
@@ -113,7 +138,7 @@ tasks.register("goSetup") {
 fun Exec.usePinnedGoEnv() {
     // Put pinned GOROOT/bin first
     environment("GOROOT", goRoot.absolutePath)
-    environment("PATH", "${goRoot.resolve("bin").absolutePath}${java.io.File.pathSeparator}${System.getenv("PATH")}")
+    environment("PATH", "${goRoot.resolve("bin").absolutePath}${File.pathSeparator}${System.getenv("PATH")}")
     // Optional per-repo caches
     environment("GOCACHE", rootProject.layout.projectDirectory.dir(".cache/go-build").asFile.absolutePath)
     environment("GOMODCACHE", rootProject.layout.projectDirectory.dir(".cache/go-mod").asFile.absolutePath)
@@ -155,6 +180,18 @@ val goBinaries by configurations.creating {
 
 listOf("Orchestrator", "Persister")
     .forEach {
+        if (enableDocker && buildGoServices) {
+            tasks.register<Copy>("copyGo${it}") {
+                duplicatesStrategy = DuplicatesStrategy.INCLUDE
+                from(file(layout.projectDirectory).resolve("persister/go.mod"),
+                    file(layout.projectDirectory).resolve("persister/main.go"))
+                into(file(layout.projectDirectory).resolve("${it.lowercase()}/src/main/docker"))
+                tasks.getByPath("goPersisterDockerImage")
+                    .dependsOn(project(":runner_code").tasks.getByName("runnerTask"), "copyGoPersister")
+            }
+
+
+        }
 
         val goInputs = goInputs(layout.projectDirectory.dir(it).asFile)
         val binDir = goBinDir(layout.projectDirectory.dir(it).asFile)
@@ -211,6 +248,11 @@ listOf("Orchestrator", "Persister")
             // -s -w strips symbols; adjust ldflags as you like
             commandLine(
                 goAbsolutePath,
+                "get",
+                it.lowercase()
+            )
+            commandLine(
+                goAbsolutePath,
                 "build",
                 "-trimpath",
                 "-ldflags=-s -w",
@@ -240,3 +282,18 @@ listOf("Orchestrator", "Persister")
 
     }
 
+if (enableDocker && buildGoServices) {
+    tasks.getByPath("goBuildPersister").finalizedBy("buildDocker")
+
+    tasks.register("buildDocker") {
+        dependsOn("goBuildPersister", "copyGoPersister", "goPersisterDockerImage")
+        doLast {
+            delete(fileTree(Paths.get(projectDir.path, "persister/src/main/docker")) {
+                include("**/*.mod", "**/*.go")
+            })
+        }
+    }
+
+} else {
+    tasks.register("buildDocker")
+}
