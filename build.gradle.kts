@@ -190,7 +190,6 @@ listOf("Orchestrator", "Persister")
                     .dependsOn(project(":runner_code").tasks.getByName("runnerTask"), "copyGoPersister")
             }
 
-
         }
 
         val goInputs = goInputs(layout.projectDirectory.dir(it).asFile)

@@ -12,124 +12,65 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lib/pq"
+	"github.com/pgvector/pgvector-go"
 	"github.com/segmentio/kafka-go"
-	_ "github.com/lib/pq"
 )
 
 // Data structures mirroring Java entities
-
-type Symbol struct {
-	SymbolID           string                    `json:"symbolId"`
-	SelfSymbol         *SymbolType               `json:"selfSymbol"`
-	ChildSymbols       []SymbolType              `json:"childSymbols"`
-	AstNodeTypes       map[string]interface{}    `json:"astNodeTypes"`
-}
-
-type SymbolType struct {
-	PropagatedSymbolID string              `json:"propagatedSymbolId"`
-	AstNodeType        string              `json:"astNodeType"`
-	Symbol             []string            `json:"symbol"`
-	Classifier         string              `json:"classifier"`
-	ReferenceLocation  *SymbolMetadata     `json:"referenceLocation"`
-}
-
-type SymbolMetadata struct {
-	StartLine   int `json:"startLine"`
-	EndLine     int `json:"endLine"`
-	StartColumn int `json:"startColumn"`
-	EndColumn   int `json:"endColumn"`
-}
-
-type ReferenceLocation struct {
-	StartLine   int `json:"startLine"`
-	EndLine     int `json:"endLine"`
-	StartColumn int `json:"startColumn"`
-	EndColumn   int `json:"endColumn"`
-	Level       int `json:"level"`
-	Offset      int `json:"offset"`
-}
+// Using json.RawMessage for polymorphic types to pass through JSON without deserialization
 
 type SymbolReference struct {
-	SymbolReferenceID    string                  `json:"symbolReferenceId"`
-	Name                 Symbol                  `json:"name"`
-	AstNodeTypes         []string                `json:"astNodeTypes"`
-	TargetFile           string                  `json:"targetFile"`
-	DeNormalizedTargetFile string                `json:"deNormalizedTargetFile"`
-	CodeIndexID          string                  `json:"codeIndexId"`
-	Locations            []ReferenceLocation     `json:"locations"`
-	NavigationMetadata   map[string]interface{}  `json:"navigationMetadata"`
-	SymbolSignatures     []SymbolSignature       `json:"symbolSignatures"`
-}
-
-type SymbolSignature struct {
-	SymbolSignatureID    string                  `json:"symbolSignatureId"`
-	SymbolPath           string                  `json:"symbolPath"`
-	UnsanitizedSymbolPath string                 `json:"unsanitizedSymbolPath"`
-	SymbolID             string                  `json:"symbolId"`
-	ReferenceTypePath    string                  `json:"referenceTypePath"`
-	AstNodeType          string                  `json:"astNodeType"`
-	SymbolSignatureClassifier string              `json:"symbolSignatureClassifier"`
-}
-
-type AstNode struct {
-	Type        []string               `json:"type"`
-	TagNames    []string               `json:"tagNames"`
-	Name        Symbol                 `json:"name"`
-	Value       string                 `json:"value"`
-	StartLine   int                    `json:"startLine"`
-	EndLine     int                    `json:"endLine"`
-	StartColumn int                    `json:"startColumn"`
-	EndColumn   int                    `json:"endColumn"`
-	FilePath    string                 `json:"filePath"`
-	Language    string                 `json:"language"`
-	Children    []AstNode              `json:"children"`
-	Metadata    map[string]interface{} `json:"metadata"`
-	References  []SymbolReference      `json:"references"`
+	SymbolReferenceID      string          `json:"symbolReferenceId"`
+	Name                   json.RawMessage `json:"name"`
+	AstNodeTypes           []int           `json:"astNodeTypes"`
+	TargetFile             string          `json:"targetFile"`
+	DeNormalizedTargetFile string          `json:"deNormalizedTargetFile"`
+	CodeIndexID            string          `json:"codeIndexId"`
+	Locations              json.RawMessage `json:"locations"`
+	NavigationMetadata     json.RawMessage `json:"navigationMetadata"`
+	SymbolSignatures       json.RawMessage `json:"symbolSignatures"`
+	CreatedTime            time.Time       `json:"createdTime"`
+	UpdatedTime            time.Time       `json:"updatedTime"`
+	CreatedBy              string          `json:"createdBy"`
+	UpdatedBy              string          `json:"updatedBy"`
 }
 
 type CodeIndex struct {
-	CodeIndexID            string           `json:"codeIndexId"`
-	FilePath               string           `json:"filePath"`
-	DeNormalizedFilePath   string           `json:"deNormalizedFilePath"`
-	AstHash                string           `json:"astHash"`
-	SetAstHash             string           `json:"setAstHash"`
-	Classifier             string           `json:"classifier"`
-	Embedding              []float32        `json:"embedding"`
-	References             []SymbolReference `json:"references"`
-	DidResolveLazyRefs     bool             `json:"didResolveLazyRefs"`
-	DidTimeOutOnLazyRefs   bool             `json:"didTimeOutOnLazyRefs"`
-	Root                   AstNode          `json:"root"`
-	CodeRepoURL            string           `json:"codeRepoUrl"`
+	CodeIndexID          string          `json:"codeIndexId"`
+	FilePath             string          `json:"filePath"`
+	DeNormalizedFilePath string          `json:"deNormalizedFilePath"`
+	AstHash              string          `json:"astHash"`
+	SetAstHash           string          `json:"setAstHash"`
+	Classifier           string          `json:"classifier"`
+	Embedding            pgvector.Vector `json:"embedding"`
+	DidResolveLazyRefs   bool            `json:"didResolveLazyRefs"`
+	DidTimeOutOnLazyRefs bool            `json:"didTimeOutOnLazyRefs"`
+	Root                 json.RawMessage `json:"root"`
+	CodeRepoURL          string          `json:"codeRepoUrl"`
+	References           json.RawMessage `json:"references"`
+	CreatedTime          time.Time       `json:"createdTime"`
+	UpdatedTime          time.Time       `json:"updatedTime"`
+	CreatedBy            string          `json:"createdBy"`
+	UpdatedBy            string          `json:"updatedBy"`
 }
 
-// IndexEvent types
-type IndexEvent interface {
-	eventType() string
+type SymbolSignature struct {
+	SymbolSignatureID         string    `json:"symbolSignatureId"`
+	SymbolPath                string    `json:"symbolPath"`
+	UnsanitizedSymbolPath     string    `json:"unsanitizedSymbolPath"`
+	SymbolID                  string    `json:"symbolId"`
+	ReferenceTypePath         string    `json:"referenceTypePath"`
+	AstNodeType               int       `json:"astNodeType"`
+	SymbolSignatureClassifier string    `json:"symbolSignatureClassifier"`
+	CreatedTime               time.Time `json:"createdTime"`
+	UpdatedTime               time.Time `json:"updatedTime"`
+	CreatedBy                 string    `json:"createdBy"`
+	UpdatedBy                 string    `json:"updatedBy"`
 }
 
-type AppendCodeIndex struct {
-	ToSave []CodeIndex `json:"toSave"`
-}
-
-func (a AppendCodeIndex) eventType() string { return "AppendCodeIndex" }
-
-type UpdateAppendSymbolReference struct {
-	Symbols []SymbolReference `json:"symbols"`
-}
-
-func (u UpdateAppendSymbolReference) eventType() string { return "UpdateAppendSymbolReference" }
-
-type UpdateAppendSymbolSignature struct {
-	SymbolSignatures []SymbolSignature `json:"symbolSignatures"`
-}
-
-func (u UpdateAppendSymbolSignature) eventType() string { return "UpdateAppendSymbolSignature" }
-
-type UpdateCodeIndex struct {
-	CodeIndex CodeIndex `json:"codeIndex"`
-}
-
-func (u UpdateCodeIndex) eventType() string { return "UpdateCodeIndex" }
+// IndexEvent types are no longer needed - we pass raw JSON through
+// Event routing is determined by the presence of specific fields
 
 // Database manager
 type DBManager struct {
@@ -160,254 +101,273 @@ func (dm *DBManager) Close() error {
 	return dm.db.Close()
 }
 
-// CreateCodeIndex creates a new code index or ignores if exists
-func (dm *DBManager) CreateCodeIndex(ctx context.Context, ci CodeIndex) error {
-	dm.mu.Lock()
-	defer dm.mu.Unlock()
-
-	query := `
-		INSERT INTO code_index (code_index_id, file_path, de_normalized_file_path, ast_hash,
-			set_ast_hash, classifier, embedding, did_resolve_lazy_refs, did_timeout_on_lazy_refs, root, code_repo_url)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		ON CONFLICT (code_index_id) DO NOTHING
-	`
-
-	rootJSON, err := json.Marshal(ci.Root)
+// CreateOrUpdateCodeIndex creates or updates a code index and all its symbol references in a transaction
+func (dm *DBManager) CreateOrUpdateCodeIndex(ctx context.Context, ci CodeIndex) error {
+	tx, err := dm.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("failed to marshal root AstNode: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
+	defer tx.Rollback()
 
-	_, err = dm.db.ExecContext(ctx, query,
-		ci.CodeIndexID,
-		ci.FilePath,
-		ci.DeNormalizedFilePath,
-		ci.AstHash,
-		ci.SetAstHash,
-		ci.Classifier,
-		ci.Embedding,
-		ci.DidResolveLazyRefs,
-		ci.DidTimeOutOnLazyRefs,
-		rootJSON,
-		ci.CodeRepoURL,
-	)
-
-	if err != nil {
-		return fmt.Errorf("failed to insert code index: %w", err)
-	}
-
-	return nil
-}
-
-// UpdateCodeIndex updates an existing code index, fails if not found
-func (dm *DBManager) UpdateCodeIndex(ctx context.Context, ci CodeIndex) error {
-	dm.mu.Lock()
-	defer dm.mu.Unlock()
-
-	// First check if it exists
+	// Check if it exists
 	var exists bool
-	err := dm.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM code_index WHERE code_index_id = $1)", ci.CodeIndexID).Scan(&exists)
+	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM code_index WHERE code_index_id = $1)", ci.CodeIndexID).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("failed to check if code index exists: %w", err)
 	}
 
-	if !exists {
-		return fmt.Errorf("code index %s does not exist for update", ci.CodeIndexID)
+	if exists {
+		// Update existing code index
+		query := `
+			UPDATE code_index
+			SET file_path = $1, de_normalized_file_path = $2, ast_hash = $3,
+				set_ast_hash = $4, classifier = $5, embedding = $6,
+				did_resolve_lazy_refs = $7, did_time_out_on_lazy_refs = $8, root = $9,
+				updated_time = NOW(), modified_by = $10
+			WHERE code_index_id = $11
+		`
+
+		_, err = tx.ExecContext(ctx, query,
+			ci.FilePath,
+			ci.DeNormalizedFilePath,
+			ci.AstHash,
+			ci.SetAstHash,
+			ci.Classifier,
+			ci.Embedding,
+			ci.DidResolveLazyRefs,
+			ci.DidTimeOutOnLazyRefs,
+			ci.Root,
+			"GO_SERVICE",
+			ci.CodeIndexID,
+		)
+
+		if err != nil {
+			return fmt.Errorf("failed to update code index: %w", err)
+		}
+	} else {
+		// Create new code index
+		query := `
+			INSERT INTO code_index (code_index_id, file_path, de_normalized_file_path, ast_hash,
+				set_ast_hash, classifier, embedding, did_resolve_lazy_refs, did_time_out_on_lazy_refs, root, code_repo_url,
+				created_time, updated_time, created_by, modified_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), NOW(), $12, $12)
+			ON CONFLICT (code_index_id) DO NOTHING
+		`
+
+		_, err := tx.ExecContext(ctx, query,
+			ci.CodeIndexID,
+			ci.FilePath,
+			ci.DeNormalizedFilePath,
+			ci.AstHash,
+			ci.SetAstHash,
+			ci.Classifier,
+			ci.Embedding,
+			ci.DidResolveLazyRefs,
+			ci.DidTimeOutOnLazyRefs,
+			ci.Root,
+			ci.CodeRepoURL,
+			"GO_SERVICE",
+		)
+
+		if err != nil {
+			return fmt.Errorf("failed to insert code index: %w", err)
+		}
 	}
 
-	query := `
-		UPDATE code_index
-		SET file_path = $1, de_normalized_file_path = $2, ast_hash = $3,
-			set_ast_hash = $4, classifier = $5, embedding = $6,
-			did_resolve_lazy_refs = $7, did_timeout_on_lazy_refs = $8, root = $9,
-			updated_time = NOW()
-		WHERE code_index_id = $10
-	`
-
-	rootJSON, err := json.Marshal(ci.Root)
-	if err != nil {
-		return fmt.Errorf("failed to marshal root AstNode: %w", err)
+	// Process symbol references (create or update) and their signatures
+	if len(ci.References) > 0 {
+		var symbolReferences []SymbolReference
+		if err := json.Unmarshal(ci.References, &symbolReferences); err != nil {
+			log.Printf("Warning: failed to unmarshal symbol references for code index %s: %v", ci.CodeIndexID, err)
+			// Don't fail the entire code index operation due to reference parsing issues
+		} else {
+			for _, sr := range symbolReferences {
+				if err := dm.createOrUpdateSymbolReferenceInTx(ctx, tx, sr); err != nil {
+					log.Printf("Error creating or updating symbol reference %s: %v", sr.SymbolReferenceID, err)
+					// Continue with other references instead of failing the entire code index
+				}
+			}
+		}
 	}
 
-	_, err = dm.db.ExecContext(ctx, query,
-		ci.FilePath,
-		ci.DeNormalizedFilePath,
-		ci.AstHash,
-		ci.SetAstHash,
-		ci.Classifier,
-		ci.Embedding,
-		ci.DidResolveLazyRefs,
-		ci.DidTimeOutOnLazyRefs,
-		rootJSON,
-		ci.CodeIndexID,
-	)
-
-	if err != nil {
-		return fmt.Errorf("failed to update code index: %w", err)
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
 	return nil
 }
 
-// CreateSymbolReference creates a new symbol reference or ignores if exists
-func (dm *DBManager) CreateSymbolReference(ctx context.Context, sr SymbolReference) error {
-	dm.mu.Lock()
-	defer dm.mu.Unlock()
-
-	nameJSON, err := json.Marshal(sr.Name)
-	if err != nil {
-		return fmt.Errorf("failed to marshal symbol name: %w", err)
-	}
-
-	query := `
-		INSERT INTO symbol_reference (symbol_reference_id, name, ast_node_types, target_file,
-			de_normalized_target_file, code_index_id, locations, navigation_metadata)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (symbol_reference_id) DO NOTHING
-	`
-
-	locationsJSON, err := json.Marshal(sr.Locations)
-	if err != nil {
-		return fmt.Errorf("failed to marshal locations: %w", err)
-	}
-
-	metadataJSON, err := json.Marshal(sr.NavigationMetadata)
-	if err != nil {
-		return fmt.Errorf("failed to marshal navigation metadata: %w", err)
-	}
-
-	_, err = dm.db.ExecContext(ctx, query,
-		sr.SymbolReferenceID,
-		nameJSON,
-		sr.AstNodeTypes,
-		sr.TargetFile,
-		sr.DeNormalizedTargetFile,
-		sr.CodeIndexID,
-		locationsJSON,
-		metadataJSON,
-	)
-
-	if err != nil {
-		return fmt.Errorf("failed to insert symbol reference: %w", err)
-	}
-
-	return nil
-}
-
-// UpdateSymbolReference updates an existing symbol reference, fails if not found
-func (dm *DBManager) UpdateSymbolReference(ctx context.Context, sr SymbolReference) error {
-	dm.mu.Lock()
-	defer dm.mu.Unlock()
-
-	// First check if it exists
+// createOrUpdateSymbolReferenceInTx creates or updates a symbol reference within a transaction
+func (dm *DBManager) createOrUpdateSymbolReferenceInTx(ctx context.Context, tx *sql.Tx, sr SymbolReference) error {
+	// Check if it exists
 	var exists bool
-	err := dm.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM symbol_reference WHERE symbol_reference_id = $1)", sr.SymbolReferenceID).Scan(&exists)
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM symbol_reference WHERE symbol_reference_id = $1)", sr.SymbolReferenceID).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("failed to check if symbol reference exists: %w", err)
 	}
 
-	if !exists {
-		return fmt.Errorf("symbol reference %s does not exist for update", sr.SymbolReferenceID)
+	if exists {
+		// Update existing symbol reference
+		query := `
+			UPDATE symbol_reference
+			SET name = $1, 
+				ast_node_types = $2, 
+				locations = $3,
+				navigation_metadata = $4, 
+				updated_time = NOW(), 
+				modified_by = $5
+			WHERE symbol_reference_id = $6
+		`
+
+		_, err = tx.ExecContext(ctx, query,
+			sr.Name,
+			pq.Array(sr.AstNodeTypes),
+			sr.Locations,
+			sr.NavigationMetadata,
+			"GO_SERVICE",
+			sr.SymbolReferenceID,
+		)
+
+		if err != nil {
+			return fmt.Errorf("failed to update symbol reference: %w", err)
+		}
+	} else {
+		// Create new symbol reference
+		query := `
+			INSERT INTO symbol_reference (symbol_reference_id, name, ast_node_types, target_file,
+				de_normalized_target_file, code_index_code_index_id, locations, navigation_metadata,
+				created_time, updated_time, created_by, modified_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW(), $9, $9)
+			ON CONFLICT (symbol_reference_id) DO NOTHING
+		`
+
+		_, err := tx.ExecContext(ctx, query,
+			sr.SymbolReferenceID,
+			sr.Name,
+			pq.Array(sr.AstNodeTypes),
+			sr.TargetFile,
+			sr.DeNormalizedTargetFile,
+			sr.CodeIndexID,
+			sr.Locations,
+			sr.NavigationMetadata,
+			"GO_SERVICE",
+		)
+
+		if err != nil {
+			return fmt.Errorf("failed to insert symbol reference: %w", err)
+		}
 	}
 
-	nameJSON, err := json.Marshal(sr.Name)
-	if err != nil {
-		return fmt.Errorf("failed to marshal symbol name: %w", err)
-	}
+	// Save symbol signatures if present (create new ones or update existing)
+	if len(sr.SymbolSignatures) > 0 {
+		var symbolSignatures []SymbolSignature
+		if err := json.Unmarshal(sr.SymbolSignatures, &symbolSignatures); err != nil {
+			return fmt.Errorf("failed to unmarshal symbol signatures: %w", err)
+		}
 
-	query := `
-		UPDATE symbol_reference
-		SET name = $1, ast_node_types = $2, locations = $3,
-			navigation_metadata = $4, updated_time = NOW()
-		WHERE symbol_reference_id = $5
-	`
-
-	locationsJSON, err := json.Marshal(sr.Locations)
-	if err != nil {
-		return fmt.Errorf("failed to marshal locations: %w", err)
-	}
-
-	metadataJSON, err := json.Marshal(sr.NavigationMetadata)
-	if err != nil {
-		return fmt.Errorf("failed to marshal navigation metadata: %w", err)
-	}
-
-	_, err = dm.db.ExecContext(ctx, query,
-		nameJSON,
-		sr.AstNodeTypes,
-		locationsJSON,
-		metadataJSON,
-		sr.SymbolReferenceID,
-	)
-
-	if err != nil {
-		return fmt.Errorf("failed to update symbol reference: %w", err)
+		for _, ss := range symbolSignatures {
+			if err := dm.createOrUpdateSymbolSignatureInTx(ctx, tx, ss); err != nil {
+				log.Printf("Error creating or updating symbol signature %s: %v", ss.SymbolSignatureID, err)
+				// Continue with other signatures instead of failing the entire update
+			}
+		}
 	}
 
 	return nil
 }
 
-// CreateSymbolSignature creates a new symbol signature or ignores if exists
-func (dm *DBManager) CreateSymbolSignature(ctx context.Context, ss SymbolSignature) error {
-	dm.mu.Lock()
-	defer dm.mu.Unlock()
-
-	query := `
-		INSERT INTO symbol_signature (symbol_signature_id, symbol_path, unsanitized_symbol_path,
-			symbol_id, reference_type_path, ast_node_type, symbol_signature_classifier)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (symbol_signature_id) DO NOTHING
-	`
-
-	_, err := dm.db.ExecContext(ctx, query,
-		ss.SymbolSignatureID,
-		ss.SymbolPath,
-		ss.UnsanitizedSymbolPath,
-		ss.SymbolID,
-		ss.ReferenceTypePath,
-		ss.AstNodeType,
-		ss.SymbolSignatureClassifier,
-	)
-
+// CreateOrUpdateSymbolReference creates or updates a symbol reference and all its symbol signatures
+func (dm *DBManager) CreateOrUpdateSymbolReference(ctx context.Context, sr SymbolReference) error {
+	tx, err := dm.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("failed to insert symbol signature: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := dm.createOrUpdateSymbolReferenceInTx(ctx, tx, sr); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
 	return nil
 }
 
-// UpdateSymbolSignature updates an existing symbol signature, fails if not found
-func (dm *DBManager) UpdateSymbolSignature(ctx context.Context, ss SymbolSignature) error {
-	dm.mu.Lock()
-	defer dm.mu.Unlock()
-
-	// First check if it exists
+// createOrUpdateSymbolSignatureInTx creates or updates a symbol signature within a transaction
+func (dm *DBManager) createOrUpdateSymbolSignatureInTx(ctx context.Context, tx *sql.Tx, ss SymbolSignature) error {
+	// Check if it exists
 	var exists bool
-	err := dm.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM symbol_signature WHERE symbol_signature_id = $1)", ss.SymbolSignatureID).Scan(&exists)
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM symbol_signature WHERE symbol_signature_id = $1)", ss.SymbolSignatureID).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("failed to check if symbol signature exists: %w", err)
 	}
 
-	if !exists {
-		return fmt.Errorf("symbol signature %s does not exist for update", ss.SymbolSignatureID)
+	if exists {
+		// Update existing symbol signature
+		query := `
+			UPDATE symbol_signature
+			SET symbol_path = $1, unsanitized_symbol_path = $2, reference_type_path = $3,
+				symbol_signature_classifier = $4, updated_time = NOW(), modified_by = $5
+			WHERE symbol_signature_id = $6
+		`
+
+		_, err = tx.ExecContext(ctx, query,
+			ss.SymbolPath,
+			ss.UnsanitizedSymbolPath,
+			ss.ReferenceTypePath,
+			ss.SymbolSignatureClassifier,
+			"GO_SERVICE",
+			ss.SymbolSignatureID,
+		)
+
+		if err != nil {
+			return fmt.Errorf("failed to update symbol signature: %w", err)
+		}
+	} else {
+		// Create new symbol signature
+		query := `
+			INSERT INTO symbol_signature (symbol_signature_id, symbol_path, unsanitized_symbol_path,
+				symbol_id, reference_type_path, ast_node_type, symbol_signature_classifier,
+				created_time, updated_time, created_by, modified_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW(), $8, $8)
+			ON CONFLICT (symbol_signature_id) DO NOTHING
+		`
+
+		_, err := tx.ExecContext(ctx, query,
+			ss.SymbolSignatureID,
+			ss.SymbolPath,
+			ss.UnsanitizedSymbolPath,
+			ss.SymbolID,
+			ss.ReferenceTypePath,
+			ss.AstNodeType,
+			ss.SymbolSignatureClassifier,
+			"GO_SERVICE",
+		)
+
+		if err != nil {
+			return fmt.Errorf("failed to insert symbol signature: %w", err)
+		}
 	}
 
-	query := `
-		UPDATE symbol_signature
-		SET symbol_path = $1, unsanitized_symbol_path = $2, reference_type_path = $3,
-			symbol_signature_classifier = $4, updated_time = NOW()
-		WHERE symbol_signature_id = $5
-	`
+	return nil
+}
 
-	_, err = dm.db.ExecContext(ctx, query,
-		ss.SymbolPath,
-		ss.UnsanitizedSymbolPath,
-		ss.ReferenceTypePath,
-		ss.SymbolSignatureClassifier,
-		ss.SymbolSignatureID,
-	)
-
+// CreateOrUpdateSymbolSignature creates or updates a symbol signature
+func (dm *DBManager) CreateOrUpdateSymbolSignature(ctx context.Context, ss SymbolSignature) error {
+	tx, err := dm.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("failed to update symbol signature: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := dm.createOrUpdateSymbolSignatureInTx(ctx, tx, ss); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
 	return nil
@@ -479,19 +439,24 @@ func (kc *KafkaConsumer) ProcessMessage(ctx context.Context, message kafka.Messa
 }
 
 func (kc *KafkaConsumer) handleAppendCodeIndex(ctx context.Context, event map[string]interface{}) error {
-	var appendEvent AppendCodeIndex
-	data, err := json.Marshal(event)
+	toSaveRaw, ok := event["toSave"]
+	if !ok {
+		return fmt.Errorf("missing toSave field in AppendCodeIndex event")
+	}
+
+	toSaveJSON, err := json.Marshal(toSaveRaw)
 	if err != nil {
-		return fmt.Errorf("failed to remarshal event: %w", err)
+		return fmt.Errorf("failed to marshal toSave: %w", err)
 	}
 
-	if err := json.Unmarshal(data, &appendEvent); err != nil {
-		return fmt.Errorf("failed to unmarshal AppendCodeIndex: %w", err)
+	var codeIndices []CodeIndex
+	if err := json.Unmarshal(toSaveJSON, &codeIndices); err != nil {
+		return fmt.Errorf("failed to unmarshal code indices: %w", err)
 	}
 
-	for _, ci := range appendEvent.ToSave {
-		if err := kc.db.CreateCodeIndex(ctx, ci); err != nil {
-			log.Printf("Error creating code index %s: %v", ci.CodeIndexID, err)
+	for _, ci := range codeIndices {
+		if err := kc.db.CreateOrUpdateCodeIndex(ctx, ci); err != nil {
+			log.Printf("Error creating or updating code index %s: %v", ci.CodeIndexID, err)
 			// Continue with other records instead of failing the entire batch
 		}
 	}
@@ -500,19 +465,24 @@ func (kc *KafkaConsumer) handleAppendCodeIndex(ctx context.Context, event map[st
 }
 
 func (kc *KafkaConsumer) handleUpdateAppendSymbolReference(ctx context.Context, event map[string]interface{}) error {
-	var updateEvent UpdateAppendSymbolReference
-	data, err := json.Marshal(event)
+	symbolsRaw, ok := event["symbols"]
+	if !ok {
+		return fmt.Errorf("missing symbols field in UpdateAppendSymbolReference event")
+	}
+
+	symbolsJSON, err := json.Marshal(symbolsRaw)
 	if err != nil {
-		return fmt.Errorf("failed to remarshal event: %w", err)
+		return fmt.Errorf("failed to marshal symbols: %w", err)
 	}
 
-	if err := json.Unmarshal(data, &updateEvent); err != nil {
-		return fmt.Errorf("failed to unmarshal UpdateAppendSymbolReference: %w", err)
+	var symbolReferences []SymbolReference
+	if err := json.Unmarshal(symbolsJSON, &symbolReferences); err != nil {
+		return fmt.Errorf("failed to unmarshal symbol references: %w", err)
 	}
 
-	for _, sr := range updateEvent.Symbols {
-		if err := kc.db.UpdateSymbolReference(ctx, sr); err != nil {
-			log.Printf("Error updating symbol reference %s: %v", sr.SymbolReferenceID, err)
+	for _, sr := range symbolReferences {
+		if err := kc.db.CreateOrUpdateSymbolReference(ctx, sr); err != nil {
+			log.Printf("Error creating or updating symbol reference %s: %v", sr.SymbolReferenceID, err)
 			// Continue with other records
 		}
 	}
@@ -521,19 +491,24 @@ func (kc *KafkaConsumer) handleUpdateAppendSymbolReference(ctx context.Context, 
 }
 
 func (kc *KafkaConsumer) handleUpdateAppendSymbolSignature(ctx context.Context, event map[string]interface{}) error {
-	var updateEvent UpdateAppendSymbolSignature
-	data, err := json.Marshal(event)
+	signaturesRaw, ok := event["symbolSignatures"]
+	if !ok {
+		return fmt.Errorf("missing symbolSignatures field in UpdateAppendSymbolSignature event")
+	}
+
+	signaturesJSON, err := json.Marshal(signaturesRaw)
 	if err != nil {
-		return fmt.Errorf("failed to remarshal event: %w", err)
+		return fmt.Errorf("failed to marshal symbol signatures: %w", err)
 	}
 
-	if err := json.Unmarshal(data, &updateEvent); err != nil {
-		return fmt.Errorf("failed to unmarshal UpdateAppendSymbolSignature: %w", err)
+	var symbolSignatures []SymbolSignature
+	if err := json.Unmarshal(signaturesJSON, &symbolSignatures); err != nil {
+		return fmt.Errorf("failed to unmarshal symbol signatures: %w", err)
 	}
 
-	for _, ss := range updateEvent.SymbolSignatures {
-		if err := kc.db.UpdateSymbolSignature(ctx, ss); err != nil {
-			log.Printf("Error updating symbol signature %s: %v", ss.SymbolSignatureID, err)
+	for _, ss := range symbolSignatures {
+		if err := kc.db.CreateOrUpdateSymbolSignature(ctx, ss); err != nil {
+			log.Printf("Error creating or updating symbol signature %s: %v", ss.SymbolSignatureID, err)
 			// Continue with other records
 		}
 	}
@@ -542,18 +517,23 @@ func (kc *KafkaConsumer) handleUpdateAppendSymbolSignature(ctx context.Context, 
 }
 
 func (kc *KafkaConsumer) handleUpdateCodeIndex(ctx context.Context, event map[string]interface{}) error {
-	var updateEvent UpdateCodeIndex
-	data, err := json.Marshal(event)
+	codeIndexRaw, ok := event["codeIndex"]
+	if !ok {
+		return fmt.Errorf("missing codeIndex field in UpdateCodeIndex event")
+	}
+
+	codeIndexJSON, err := json.Marshal(codeIndexRaw)
 	if err != nil {
-		return fmt.Errorf("failed to remarshal event: %w", err)
+		return fmt.Errorf("failed to marshal codeIndex: %w", err)
 	}
 
-	if err := json.Unmarshal(data, &updateEvent); err != nil {
-		return fmt.Errorf("failed to unmarshal UpdateCodeIndex: %w", err)
+	var codeIndex CodeIndex
+	if err := json.Unmarshal(codeIndexJSON, &codeIndex); err != nil {
+		return fmt.Errorf("failed to unmarshal code index: %w", err)
 	}
 
-	if err := kc.db.UpdateCodeIndex(ctx, updateEvent.CodeIndex); err != nil {
-		return fmt.Errorf("error updating code index: %w", err)
+	if err := kc.db.CreateOrUpdateCodeIndex(ctx, codeIndex); err != nil {
+		return fmt.Errorf("error creating or updating code index: %w", err)
 	}
 
 	return nil
