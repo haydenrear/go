@@ -6,10 +6,58 @@ import (
 	"log"
 	"os"
 	"testing"
+	"time"
+
+	configLib "github.com/haydenrear/lib"
 
 	"github.com/haydenrear/orchestrator/internal/events"
 	"github.com/haydenrear/orchestrator/internal/helmrunner"
 )
+
+type AnotherConfig struct {
+	HelmConfigItem    HelmConfig
+	Kubeconfig        string        `env:"KUBE_CONFIG`
+	ChartPath         string        `env:"DB_PORT"`
+	KafkaBrokers      []string      `env:"KAFKA_BROKERS"`
+	KafkaGroup        string        `env:"KAFKA_GROUP"`
+	KafkaTopic        string        `env:"KAFKA_TOPIC"`
+	WorkerConcurrency int           `env:"WORKER_CONCURRENCY"`
+	ReleaseTimeout    time.Duration `env:"RELEASE_TIMEOUT"`
+}
+
+func tryLoad() AnotherConfig {
+	h := AnotherConfig{}
+	err := configLib.LoadConfig("", &h)
+	if err != nil {
+		log.Fatalf("Failed to initialize configuration properties: %v", err)
+	}
+
+	log.Printf("Found config %v %v", h.ReleaseTimeout, h.KafkaBrokers)
+
+	return h
+}
+
+func TestLoadConfig(t *testing.T) {
+	os.Setenv("ORCHESTRATOR_CONFIG", "/does-not-exist")
+	os.Setenv("KAFKA_BROKERS", "localhost:9097")
+	os.Setenv("RELEASE_TIMEOUT", "3h")
+	out := loadConfig()
+
+	if out.KafkaBrokers[0] != "localhost:9097" {
+		t.Fatalf("Was set to the wrong thing!")
+	}
+
+	log.Printf("%v", out)
+	another := tryLoad()
+	log.Printf("%v", another)
+	if another.KafkaBrokers[0] != "localhost:9097" {
+		t.Fatalf("Was set to the wrong thing!")
+	}
+	if another.HelmConfigItem.KafkaBrokers[0] != "localhost:9097" {
+		t.Fatalf("Was set to the wrong thing!")
+	}
+
+}
 
 func TestLodConfig(t *testing.T) {
 	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
