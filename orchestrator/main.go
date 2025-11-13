@@ -13,13 +13,13 @@ import (
 )
 
 type HelmConfig struct {
-	Kubeconfig        string
-	ChartPath         string
-	KafkaBrokers      []string
-	KafkaGroup        string
-	KafkaTopic        string
-	WorkerConcurrency int
-	ReleaseTimeout    time.Duration
+	Kubeconfig        string        `env:"KUBE_CONFIG`
+	ChartPath         string        `env:"DB_PORT"`
+	KafkaBrokers      []string      `env:"KAFKA_BROKERS"`
+	KafkaGroup        string        `env:"KAFKA_GROUP"`
+	KafkaTopic        string        `env:"KAFKA_TOPIC"`
+	WorkerConcurrency int           `env:"WORKER_CONCURRENCY"`
+	ReleaseTimeout    time.Duration `env:"RELEASE_TIMEOUT"`
 }
 
 func (cfg HelmConfig) toConfig() helmrunner.Config {
