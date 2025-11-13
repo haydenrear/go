@@ -1,4 +1,3 @@
-// helmrunner/capacity.go
 package helmrunner
 
 import (
@@ -6,26 +5,10 @@ import (
 	"errors"
 	"log"
 	"time"
-
-	batchv1 "k8s.io/api/batch/v1"
 )
 
-// active if: not succeeded, and either Active>0 or (Failed==0 && Active==0) i.e., pending/starting.
-// We treat "terminal failed" (Failed>0 && Active==0) as not active.
-func isActiveJob(j *batchv1.Job) bool {
-	if j.Status.Succeeded > 0 {
-		return false
-	}
-	// terminal failed
-	if j.Status.Failed > 0 && j.Status.Active == 0 {
-		return false
-	}
-	// pending, starting, or running
-	return true
-}
-
-func (r *Runner) countActiveJobs(ctx context.Context) (int, error) {
-	return r.installer.countActiveJobs(ctx)
+func (r *Runner) CountActiveJobs(ctx context.Context) (int, error) {
+	return r.Installer.CountActiveJobs(ctx)
 }
 
 var errLostRace = errors.New("lost capacity race; retry")
@@ -35,7 +18,7 @@ func (r *Runner) waitForRoomThen(ctx context.Context, maxActive int, toDo func(c
 		return toDo(ctx) // unlimited -> just do it
 	}
 
-	t := time.NewTicker(r.cfg.ScanInterval)
+	t := time.NewTicker(r.Cfg.ScanInterval)
 	defer t.Stop()
 
 	for {
@@ -45,23 +28,23 @@ func (r *Runner) waitForRoomThen(ctx context.Context, maxActive int, toDo func(c
 		default:
 		}
 
-		active, err := r.countActiveJobs(ctx)
+		active, err := r.CountActiveJobs(ctx)
 		if err != nil {
-			log.Printf("capacity: countActiveJobs error: %v", err)
+			log.Printf("capacity: CountActiveJobs error: %v", err)
 		} else if active < maxActive {
 			// One admission attempt wrapped in an inner func so defer runs each time.
 			attempt := func() error {
-				if err := r.capMu.Acquire(ctx); err != nil {
+				if err := r.CapMu.Acquire(ctx); err != nil {
 					return err
 				}
 				defer func() {
-					if relErr := r.capMu.Release(ctx); relErr != nil {
+					if relErr := r.CapMu.Release(ctx); relErr != nil {
 						log.Printf("capacity: release lock error: %v", relErr)
 					}
 				}()
 
 				// Re-check under the lock to close the race.
-				activeAgain, err2 := r.countActiveJobs(ctx)
+				activeAgain, err2 := r.CountActiveJobs(ctx)
 				if err2 != nil {
 					return err2
 				}

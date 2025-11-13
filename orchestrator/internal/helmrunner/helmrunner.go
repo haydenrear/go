@@ -10,144 +10,40 @@ import (
 	"time"
 
 	"dario.cat/mergo"
+	"github.com/haydenrear/orchestrator/internal/config"
 	"github.com/haydenrear/orchestrator/internal/events"
+	"github.com/haydenrear/orchestrator/internal/helm_client"
+	"github.com/haydenrear/orchestrator/internal/installer"
+	"github.com/haydenrear/orchestrator/internal/kubernetes_client"
+	"github.com/haydenrear/orchestrator/internal/locker"
 	"go.yaml.in/yaml/v3"
-	"k8s.io/api/core/v1"
-
-	"helm.sh/helm/v3/pkg/action"
-	"helm.sh/helm/v3/pkg/cli"
 	"helm.sh/helm/v3/pkg/release"
-	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 )
 
-type Config struct {
-	Kubeconfig        string
-	ChartPath         string
-	WorkerConcurrency int
-	ReleaseTimeout    time.Duration
-	NamespacePrefix   string
-	ScanInterval      time.Duration
-	MaxActiveJobs     int
-}
-
-type Client interface {
-	List(ctx context.Context, opts metav1.ListOptions, namespace string) (*batchv1.JobList, error)
-	EnsureNamespace(ctx context.Context, ns string) error
-	DeleteNamespace(ctx context.Context, ns string) error
-}
-
-func (k KubernetesClient) List(ctx context.Context, opts metav1.ListOptions, namespace string) (*batchv1.JobList, error) {
-	return k.kube.BatchV1().Jobs(namespace).List(ctx, opts)
-}
-
-func (k KubernetesClient) EnsureNamespace(ctx context.Context, ns string) error {
-	_, err := k.kube.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{})
-	if err == nil {
-		return nil
-	}
-	_, err = k.kube.CoreV1().Namespaces().Create(ctx, &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{})
-	return err
-}
-
-func (k KubernetesClient) DeleteNamespace(ctx context.Context, ns string) error {
-	return k.kube.CoreV1().Namespaces().Delete(ctx, ns, metav1.DeleteOptions{})
-}
-
-func (k KubernetesClient) ListNamespaces(ctx context.Context) (*v1.NamespaceList, error) {
-	return k.kube.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
-}
-
-type KubernetesClient struct {
-	kube *kubernetes.Clientset
-}
-
-type Locker interface {
-	Acquire(ctx context.Context) error
-	Release(ctx context.Context) error
-}
-
 type Runner struct {
-	cfg       Config
-	pool      chan struct{}
-	kube      KubernetesClient
-	chartPath string
-	settings  *cli.EnvSettings
-	capMu     Locker
-	installer Installer
+	pool       chan struct{}
+	Settings   *installer.EnvSettings
+	Cfg        *config.RunnerConfig
+	Kube       kubernetes_client.KubernetesClient
+	CapMu      locker.Locker
+	Installer  installer.Installer
+	HelmClient helm_client.HelmClient
 }
 
-func NewFromInstaller(ctx context.Context, cfg Config, newInstaller Installer) (*Runner, error) {
-	var rc *rest.Config
-	var err error
-	if cfg.Kubeconfig != "" {
-		rc, err = clientcmd.BuildConfigFromFlags("", cfg.Kubeconfig)
-	} else {
-		rc, err = rest.InClusterConfig()
-	}
-	if err != nil {
-		return nil, fmt.Errorf("kubeconfig: %w", err)
-	}
-
-	kube, err := kubernetes.NewForConfig(rc)
-	if err != nil {
-		return nil, fmt.Errorf("kube client: %w", err)
-	}
-
-	settings := cli.New()
-	settings.KubeConfig = cfg.Kubeconfig
-
-	if cfg.WorkerConcurrency <= 0 {
-		cfg.WorkerConcurrency = 4
-	}
-	k := KubernetesClient{kube}
+func NewRunner(Settings *installer.EnvSettings, Cfg *config.RunnerConfig, Kube kubernetes_client.KubernetesClient,
+	CapMu locker.Locker, Installer installer.Installer, HelmClient helm_client.HelmClient) *Runner {
 	return &Runner{
-		cfg:       cfg,
-		pool:      make(chan struct{}, cfg.WorkerConcurrency),
-		kube:      k,
-		chartPath: cfg.ChartPath,
-		settings:  settings,
-		installer: newInstaller,
-	}, nil
-}
-
-func New(ctx context.Context, cfg Config) (*Runner, error) {
-	var rc *rest.Config
-	var err error
-	if cfg.Kubeconfig != "" {
-		rc, err = clientcmd.BuildConfigFromFlags("", cfg.Kubeconfig)
-	} else {
-		rc, err = rest.InClusterConfig()
+		pool:       make(chan struct{}),
+		Settings:   Settings,
+		Cfg:        Cfg,
+		Kube:       Kube,
+		CapMu:      CapMu,
+		Installer:  Installer,
+		HelmClient: HelmClient,
 	}
-	if err != nil {
-		return nil, fmt.Errorf("kubeconfig: %w", err)
-	}
-
-	kube, err := kubernetes.NewForConfig(rc)
-	if err != nil {
-		return nil, fmt.Errorf("kube client: %w", err)
-	}
-
-	settings := cli.New()
-	settings.KubeConfig = cfg.Kubeconfig
-
-	if cfg.WorkerConcurrency <= 0 {
-		cfg.WorkerConcurrency = 4
-	}
-	k := KubernetesClient{kube}
-	return &Runner{
-		cfg:       cfg,
-		pool:      make(chan struct{}, cfg.WorkerConcurrency),
-		kube:      k,
-		chartPath: cfg.ChartPath,
-		settings:  settings,
-		installer: KubernetesInstaller{k, cfg.ChartPath, settings, cfg},
-	}, nil
 }
 
 func (r *Runner) Close() {}
@@ -184,7 +80,7 @@ func (r *Runner) CleanupRun(ctx context.Context, runID UninstallEvent, deleteNS 
 
 	if deleteNS {
 		log.Printf("Deleting namespace %s", ns)
-		if err := r.kube.DeleteNamespace(ctx, ns); err != nil {
+		if err := r.Kube.DeleteNamespace(ctx, ns); err != nil {
 			// Namespace might already be gone; log and continue.
 			log.Printf("cleanup: delete namespace %s: %v", ns, err)
 		}
@@ -237,7 +133,7 @@ func (r *Runner) HandleEvent(ctx context.Context, ev events.SourcesAssignedEvent
 		//}
 	}
 
-	vals := DoReplaceFrom(ev, r.chartPath)
+	vals := DoReplaceFrom(ev, r.Cfg.ChartPath)
 
 	if err := r.installOrUpgrade(ctx, ns, releaseName, vals); err != nil {
 		return fmt.Errorf("helm install: %w", err)
@@ -301,10 +197,10 @@ func (r *Runner) installOrUpgrade(ctx context.Context, ns, name string, values m
 	// Serialize the admission section in THIS process
 	f := func(context.Context) error {
 		log.Printf("Performing install or upgrade for %s-%s", ns, name)
-		return r.doInstallOrUpgrade(ctx, ns, values, name)
+		return r.DoInstallOrUpgrade(ctx, ns, values, name)
 	}
 
-	if err := r.waitForRoomThen(ctx, r.cfg.MaxActiveJobs, f); err != nil {
+	if err := r.waitForRoomThen(ctx, r.Cfg.MaxActiveJobs, f); err != nil {
 		// If context canceled while waiting, bubble up so Kafka redelivers.
 		return err
 	}
@@ -313,8 +209,8 @@ func (r *Runner) installOrUpgrade(ctx context.Context, ns, name string, values m
 
 }
 
-func (r *Runner) doInstallOrUpgrade(context context.Context, ns string, values map[string]any, name string) error {
-	return r.installer.doInstallOrUpgrade(context, ns, values, name)
+func (r *Runner) DoInstallOrUpgrade(context context.Context, ns string, values map[string]any, name string) error {
+	return r.Installer.DoInstallOrUpgrade(context, ns, values, name)
 }
 
 func DoMerge(valuesFile string, values map[string]any) map[string]any {
@@ -334,26 +230,11 @@ func DoMerge(valuesFile string, values map[string]any) map[string]any {
 }
 
 func (r *Runner) uninstall(ctx context.Context, ns, name string) error {
-	cfg := new(action.Configuration)
-	if err := cfg.Init(r.settings.RESTClientGetter(), ns, "secrets", log.Printf); err != nil {
-		return err
-	}
-	un := action.NewUninstall(cfg)
-	un.Wait = true
-	_, err := un.Run(name)
-	return err
+	return r.HelmClient.UninstallRelease(ctx, r.Settings, ns, name)
 }
 
 func (r *Runner) releaseStatus(ctx context.Context, ns, name string) (release.Status, bool, error) {
-	cfg := new(action.Configuration)
-	if err := cfg.Init(r.settings.RESTClientGetter(), ns, "secrets", log.Printf); err != nil {
-		return "", false, err
-	}
-	rel, err := action.NewGet(cfg).Run(name)
-	if err != nil {
-		return "", false, nil
-	}
-	return rel.Info.Status, true, nil
+	return r.HelmClient.GetReleaseStatus(ctx, r.Settings, ns, name)
 }
 
 // waitForJob watches for a Job with label runID=<runID>, name defaults to "work" in your chart
@@ -369,7 +250,7 @@ func (r *Runner) waitForJob(ctx context.Context, ns, runID string, pollEvery tim
 			return false, false, nil
 		default:
 		}
-		jobs, err := r.kube.List(ctx, metav1.ListOptions{LabelSelector: sel.String()}, ns)
+		jobs, err := r.Kube.List(ctx, metav1.ListOptions{LabelSelector: sel.String()}, ns)
 		if err != nil {
 			return false, false, err
 		}

@@ -13,9 +13,12 @@ type Orchestrator struct {
 	// (optionally add a producer to emit follow-up events / DLQ)
 }
 
+// NewOrchestrator creates an Orchestrator with constructor injection
+// This constructor is used by go-ioc for dependency injection
 func NewOrchestrator(r *helmrunner.Runner) *Orchestrator {
 	return &Orchestrator{Runner: r}
 }
+
 func (o *Orchestrator) Dispatch(ctx context.Context, ev events.IndexEvent) error {
 	switch e := ev.(type) {
 	case *events.SourcesAssignedEvent:

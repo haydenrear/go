@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/haydenrear/orchestrator/internal/config"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/haydenrear/orchestrator/internal/events"
@@ -11,21 +12,19 @@ import (
 
 type Handler[T events.IndexEvent] func(context.Context, T) error
 
-type Config struct {
-	Brokers       []string
-	Group         string
-	Topic         string
-	MaxInFlight   int
-	CommitOnStart bool
-	Handlers      func(ctx context.Context, ev events.IndexEvent) error
+// ConsumerClient defines the interface for Kafka consumer operations
+type ConsumerClient interface {
+	Run(ctx context.Context) error
+	Close()
 }
 
-type Consumer struct {
+// RealConsumer implements ConsumerClient with real Kafka operations
+type RealConsumer struct {
 	cl  *kgo.Client
-	cfg Config
+	cfg *config.KafkaConfig
 }
 
-func NewConsumer(cfg Config) (*Consumer, error) {
+func NewConsumer(cfg *config.KafkaConfig) (*RealConsumer, error) {
 	opts := []kgo.Opt{
 		kgo.SeedBrokers(cfg.Brokers...),
 		kgo.ConsumeTopics(cfg.Topic),
@@ -37,10 +36,10 @@ func NewConsumer(cfg Config) (*Consumer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Consumer{cl: cl, cfg: cfg}, nil
+	return &RealConsumer{cl: cl, cfg: cfg}, nil
 }
 
-func (c *Consumer) Run(ctx context.Context) error {
+func (c *RealConsumer) Run(ctx context.Context) error {
 
 	// Start janitor
 	for {
@@ -74,4 +73,4 @@ func (c *Consumer) Run(ctx context.Context) error {
 	}
 }
 
-func (c *Consumer) Close() { c.cl.Close() }
+func (c *RealConsumer) Close() { c.cl.Close() }

@@ -7,3 +7,4 @@ orchestrator/orchestrator
 persister/persister
 persister/pkg
 orchestrator/pkg
+bin/**

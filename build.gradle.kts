@@ -73,6 +73,7 @@ val archiveFile = cacheDir.resolve(archiveName)
 val installDir = toolsDir.resolve("${goVersion.get()}/${goOs.get()}-${goArch.get()}")
 val goRoot = installDir.resolve("go")
 val goBin = if (goOs.get() == "windows") goRoot.resolve("bin/go.exe") else goRoot.resolve("bin/go")
+val wire = if (goOs.get() == "windows") projectDir.resolve("bin").resolve("wire.exe") else projectDir.resolve("bin").resolve("wire")
 
 // ---- Helper: checksum ----
 fun sha256(file: java.io.File): String {
@@ -127,9 +128,15 @@ val extractGo = tasks.register<Copy>("extractGo") {
     outputs.dir(installDir)
 }
 
+val goAbsolutePath = goRoot.resolve("bin").resolve("go").absolutePath
+
 // ---- Convenience: ensure toolchain ready ----
-tasks.register("goSetup") {
+tasks.register<Exec>("goSetup") {
     dependsOn(extractGo)
+    usePinnedGoEnv()
+    commandLine(goAbsolutePath, "install", "github.com/google/wire/cmd/wire@latest")
+    outputs.dir(goRoot)
+    outputs.file(projectDir.resolve("bin").resolve("wire"))
 }
 
 // ---- Wire your existing Go tasks to use the pinned toolchain ----
@@ -138,6 +145,7 @@ tasks.register("goSetup") {
 fun Exec.usePinnedGoEnv() {
     // Put pinned GOROOT/bin first
     environment("GOROOT", goRoot.absolutePath)
+    environment("GOPATH", projectDir)
     environment("PATH", "${goRoot.resolve("bin").absolutePath}${File.pathSeparator}${System.getenv("PATH")}")
     // Optional per-repo caches
     environment("GOCACHE", rootProject.layout.projectDirectory.dir(".cache/go-build").asFile.absolutePath)
@@ -199,7 +207,6 @@ listOf("Orchestrator", "Persister")
         val binary = goBinary(layout.projectDirectory.dir(it).asFile)
 
 
-        val goAbsolutePath = goRoot.resolve("bin").resolve("go").absolutePath
         val goFmtAbsolutePath = goRoot.resolve("bin").resolve("gofmt").absolutePath
 
         val wd = workDir.resolve(it.lowercase())
@@ -229,8 +236,15 @@ listOf("Orchestrator", "Persister")
             inputs.files(goInputs)
         }
 
-        tasks.register<Exec>("goTest${it}") {
+        tasks.register<Exec>("goWire${it}") {
             dependsOn("goSetup", "testSetup", "goModDownload${it}")
+            usePinnedGoEnv()
+            workingDir(wd)
+            commandLine(wire, "./...")
+        }
+
+        tasks.register<Exec>("goTest${it}") {
+            dependsOn("goSetup", "testSetup", "goModDownload${it}", "goWire${it}")
             usePinnedGoEnv()
             workingDir(wd)
             commandLine(goAbsolutePath, "test")

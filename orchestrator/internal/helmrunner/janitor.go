@@ -7,37 +7,26 @@ import (
 	"sync"
 	"time"
 
+	"github.com/haydenrear/orchestrator/internal/config"
 	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// JanitorConfig controls how the cleanup loop behaves.
-type JanitorConfig struct {
-	// Consider jobs older than this TTL as expired if not finished (Succeeded or terminal Failed)
-	TTL time.Duration
-	// How often to scan for expired jobs
-	ScanInterval time.Duration
-	// If true, delete the namespace after uninstalling the Helm release
-	DeleteNamespace bool
-	// Optional: namespace prefix for job runs (default "jobs-")
-	NamespacePrefix string
-	// Optional: label key that carries the runID (default "runID")
-	RunIDLabel string
+// Janitor manages background cleanup of expired job resources
+type Janitor struct {
+	Runner *Runner
+	Config *config.JanitorConfig
 }
 
-func (jc *JanitorConfig) normalize() {
-	if jc.ScanInterval <= 0 {
-		jc.ScanInterval = 30 * time.Second
+func NewJanitor(Runner *Runner, Config *config.JanitorConfig) *Janitor {
+	return &Janitor{
+		Runner, Config,
 	}
-	if jc.TTL <= 0 {
-		jc.TTL = 30 * time.Minute
-	}
-	if jc.NamespacePrefix == "" {
-		jc.NamespacePrefix = "jobs-"
-	}
-	if jc.RunIDLabel == "" {
-		jc.RunIDLabel = "runID"
-	}
+}
+
+// Start launches the janitor's background cleanup loop
+func (j *Janitor) Start(parent context.Context) func() {
+	return j.Runner.StartJanitor(parent, j.Config)
 }
 
 // StartJanitor launches a background goroutine that periodically scans all namespaces
@@ -46,8 +35,8 @@ func (jc *JanitorConfig) normalize() {
 //   - if Active and age > TTL: uninstall Helm release & (optionally) delete namespace
 //
 // It returns a stop function that will block until the janitor exits (via WaitGroup).
-func (r *Runner) StartJanitor(parent context.Context, cfg JanitorConfig) (stop func()) {
-	cfg.normalize()
+func (r *Runner) StartJanitor(parent context.Context, cfg *config.JanitorConfig) (stop func()) {
+	cfg.Normalize()
 
 	ctx, cancel := context.WithCancel(parent)
 	var wg sync.WaitGroup
@@ -75,8 +64,8 @@ func (r *Runner) StartJanitor(parent context.Context, cfg JanitorConfig) (stop f
 }
 
 // scanOnce performs a single sweep.
-func (r *Runner) scanOnce(ctx context.Context, cfg JanitorConfig) {
-	nsList, err := r.kube.ListNamespaces(ctx)
+func (r *Runner) scanOnce(ctx context.Context, cfg *config.JanitorConfig) {
+	nsList, err := r.Kube.ListNamespaces(ctx)
 	if err != nil {
 		log.Printf("janitor: list namespaces error: %v", err)
 		return
@@ -89,7 +78,7 @@ func (r *Runner) scanOnce(ctx context.Context, cfg JanitorConfig) {
 			continue
 		}
 
-		jobs, err := r.kube.List(ctx, metav1.ListOptions{}, ns.Name)
+		jobs, err := r.Kube.List(ctx, metav1.ListOptions{}, ns.Name)
 		if err != nil {
 			log.Printf("janitor: list jobs error in ns=%s: %v", ns.Name, err)
 			continue

@@ -1,5 +1,5 @@
 // helmrunner/lock_lease.go
-package helmrunner
+package locker
 
 import (
 	"context"
@@ -17,6 +17,8 @@ type LeaseLocker struct {
 	inner *LeaseLock
 }
 
+// NewLeaseLocker creates a new LeaseLocker with constructor injection
+// This constructor is used by go-ioc for dependency injection with "lease" qualifier
 func NewLeaseLocker(cli coordv1.CoordinationV1Interface, ns, name, identity string, dur time.Duration) *LeaseLocker {
 	return &LeaseLocker{
 		inner: &LeaseLock{
