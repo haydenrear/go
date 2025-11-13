@@ -142,6 +142,8 @@ fun Exec.usePinnedGoEnv() {
     // Optional per-repo caches
     environment("GOCACHE", rootProject.layout.projectDirectory.dir(".cache/go-build").asFile.absolutePath)
     environment("GOMODCACHE", rootProject.layout.projectDirectory.dir(".cache/go-mod").asFile.absolutePath)
+    environment("PERSISTER_CONFIG", layout.projectDirectory.dir("resources").asFile.resolve("persister.toml"))
+    environment("ORCHESTRATOR_CONFIG", layout.projectDirectory.dir("resources").asFile.resolve("orchestrator.toml"))
 }
 
 
@@ -228,12 +230,13 @@ listOf("Orchestrator", "Persister")
         }
 
         tasks.register<Exec>("goTest${it}") {
-            dependsOn("goSetup")
+            dependsOn("goSetup", "testSetup", "goModDownload${it}")
             usePinnedGoEnv()
             workingDir(wd)
-            dependsOn("goModDownload")
-            commandLine(goAbsolutePath, "test ./... -count=1")
+            commandLine(goAbsolutePath, "test")
             inputs.files(goInputs)
+
+            finalizedBy("testDestroy")
         }
 
         val outFile = layout.buildDirectory.file("bin/${it.lowercase()}")
@@ -295,4 +298,16 @@ if (enableDocker && buildGoServices) {
 
 } else {
     tasks.register("buildDocker")
+}
+
+tasks.register<Exec>("testSetup") {
+    commandLine("docker-compose", "-f", projectDir.resolve("compose/docker-compose.yml"),  "up", "-d")
+}
+
+tasks.register<Exec>("testDestroy") {
+    commandLine("docker-compose", "-f", projectDir.resolve("compose/docker-compose.yml"),  "down")
+}
+
+tasks.test {
+    dependsOn("goTestPersister")
 }

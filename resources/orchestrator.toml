@@ -1,0 +1,7 @@
+Kubeconfig = "/Users/hayde/.kube/config"
+ChartPath = "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/test-chart"
+KafkaBrokers = ["localhost:9092"]
+KafkaGroup = ""
+KafkaTopic = ""
+WorkerConcurrency = 1
+ReleaseTimeout = "1h"

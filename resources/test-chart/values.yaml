@@ -1,0 +1,850 @@
+#cert-manager:
+#  enabled: false
+#certManager:
+#  enabled: false
+
+global:
+  # Optional overrides for rendered names
+  nameOverride: ""
+  fullnameOverride: ""
+
+  # Default image registry; individual images can override this
+  imageRegistry: "k3d-registry.rewar-d.xyz:5005"
+
+  # Provide imagePullSecrets if your registry is private
+  imagePullSecrets: []
+  # - name: regcred
+
+  # Base domain used for gateway and unit ingress hosts (wildcard capable)
+  # Example: with domain "dev.example.com" =>
+  #   - gateway host: gateway.dev.example.com
+  #   - unit host: <unitName>.dev.example.com
+  domain: "rewar-d.xyz"
+
+  # Wildcard TLS configuration. The same secret is used for gateway and all units.
+  tls:
+    enabled: true
+
+    # Name of an existing TLS secret in the target namespace containing a wildcard cert
+    # If create=true with certManager.enabled=true, this will be the created secret name.
+    secretName: "wildcard-tls"
+
+    # If true, templates may create certificate resources (requires cert-manager CRDs present)
+    create: false
+
+    certManager:
+      production: true
+      godaddy:
+        ttl: 600
+        groupName: acme.rewar-d.xyz
+        secretName: godaddy-api-key
+      useExistingSecret: true
+      enabled: false
+      # Email address for Let's Encrypt notifications and account recovery
+      acmeEmail: "admin@rewar-d.xyz"
+      # Select issuer scope: "ClusterIssuer" (default) or "Issuer"
+      issuerKind: "ClusterIssuer"
+      # When selfSigned.enabled=true, a namespaced Issuer is created automatically and used for the cert.
+      # This is ideal for local development; you can export the generated secret to import in your OS/browser.
+      selfSigned:
+        enabled: false
+      # ClusterIssuer/Issuer to use for production or when self-signed is disabled
+      clusterIssuer: "letsencrypt-prod"
+      # DNS names for certificate issuance. If empty, defaults to the rootIngress hosts.
+      dnsNames:
+        [
+#          "0.0.0.0",
+#          "localhost",
+#          "dev.local",
+#          "local.dev",
+#          "127.0.0.1",
+#          "k3d-cdcreg.localhost",
+          "registry.rewar-d.xyz",
+#          "k3d-registry.rewar-d.xyz",
+          "authorization.rewar-d.xyz",
+          "gateway.rewar-d.xyz",
+          "rewar-d.xyz",
+#          "2600:4040:2ee4:1300:f8cf:afc5:4393:2d99",
+#          "2600:4040:2ee4:1300:8a3:e694:668d:2d3b",
+        ]
+
+# ServiceAccount and RBAC for components that need to create resources (gateway)
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+rbac:
+  create: true
+
+  # Default rules grant the gateway the ability to create/update/delete
+  # Deployments, Services, Ingresses, PVCs, Secrets, and ConfigMaps for unit provisioning.
+  # Tailor as needed for your environment and security posture.
+  gatewayRules:
+    - apiGroups: [""]
+      resources: ["services", "secrets", "persistentvolumeclaims", "configmaps"]
+      verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+    - apiGroups: ["apps"]
+      resources: ["deployments", "replicasets", "statefulsets"]
+      verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+    - apiGroups: ["networking.k8s.io"]
+      resources: ["ingresses"]
+      verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+components:
+  minio:
+    enabled: true
+  ceph:
+    enabled: true
+  ingress_nginx_pg:
+    enabled: true
+  gateway:
+    enabled: false
+  authorization:
+    enabled: false
+  units:
+    enabled: false
+  jobs:
+    enabled: false
+  rbac:
+    enabled: false
+  rootIngress:
+    enabled: true
+  tlsCertificate:
+    enabled: false
+
+# Optional override for Helm instance label "app.kubernetes.io/instance".
+# Set this per release (e.g., via --set instanceOverride=cell-1) so resources
+# for different cells don't collide and Helm diffs remain isolated.
+instanceOverride: ""
+
+# mcp-tool-gateway settings
+gateway:
+  replicaCount: 1
+
+  image:
+    registry: ""
+    repository: "mcp-tool-gateway"
+    tag: "latest"
+    pullPolicy: Always
+
+  imagePullSecrets: [] # fallback to global.imagePullSecrets if empty
+
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+
+  # Environment variables for the gateway
+  env:
+   - name: SPRING_PROFILES_ACTIVE
+     value: "k3s"
+   - name: KEY_PATH
+     value: "/etc/tls-certs"
+
+  envFrom: []
+  extraEnv: {}
+
+  # ConfigMap for gateway configuration
+  # Can be set as a dict of key-value pairs (config) or raw ConfigMap data (configMap)
+  config: {}
+    # SOME_CONFIG_KEY: "value"
+    # ANOTHER_KEY: "another_value"
+
+  # Raw ConfigMap data (alternative to config dict)
+  configMap: {}
+
+  # Pod-level security contexts
+  podSecurityContext: {}
+  securityContext: {}
+
+  # Probes (customize as needed)
+  livenessProbe: {}
+  readinessProbe: {}
+  startupProbe: {}
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "1Gi"
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+  # Dedicated Postgres database for gateway
+  postgres:
+    # Per-service Postgres overrides (all fields optional)
+    image:
+      repository: "postgres-pgvector"
+      tag: "latest"
+      pullPolicy: Always
+
+    auth:
+      # Optional: use an externally managed secret for database credentials
+      existingSecret: ""
+      # Optional: override default username
+      username: "postgres"
+      # Optional: override default database name
+      database: "postgres"
+      # Optional: provide password (only used if autoGeneratePassword=false and no existingSecret)
+      password: "postgres"
+      # Auto-generate secure password and store in a Secret
+      autoGeneratePassword: false
+
+    service:
+      type: ClusterIP
+      port: 5432
+      annotations: {}
+
+    # Persistent storage for Postgres
+    persistence:
+      enabled: true
+      accessModes:
+        - ReadWriteOnce
+      size: "10Gi"
+      storageClass: ""
+      annotations: {}
+
+    # Probes (customize as needed)
+    livenessProbe: {}
+    readinessProbe: {}
+    startupProbe: {}
+
+    # Pod-level security contexts
+    podSecurityContext: {}
+    securityContext: {}
+
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "256Mi"
+      limits:
+        cpu: "500m"
+        memory: "1Gi"
+
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    podAnnotations: {}
+
+# Defaults for each commit-diff-context-mcp unit (server)
+jobDefaults:
+  replicaCount: 1
+
+  image:
+    registry: ""
+    repository: "commit-diff-context-mcp"
+    tag: "latest"
+    pullPolicy: Always
+
+  imagePullSecrets: [] # fallback to global.imagePullSecrets if empty
+
+  # Service exposing the MCP unit inside the cluster
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+
+  # Environment for the MCP unit container (db URL etc. usually templated from the unit's postgres service)
+  env: []
+  envFrom: []
+  extraEnv: {}
+
+  # ConfigMap for unit configuration
+  # Can be set as a dict of key-value pairs (config) or raw ConfigMap data (configMap)
+  config: {}
+    # SOME_CONFIG_KEY: "value"
+  # ANOTHER_KEY: "another_value"
+
+  # Raw ConfigMap data (alternative to config dict)
+  configMap: {}
+
+  # Probes (customize as needed)
+  livenessProbe: {}
+  readinessProbe: {}
+  startupProbe: {}
+
+  # Pod-level security contexts
+  podSecurityContext: {}
+  securityContext: {}
+
+  volumeMounts: []
+  volumes: []
+
+  # Git repository storage for each unit to clone and store repositories
+  gitRepositories:
+    persistence:
+      accessModes:
+        - ReadWriteOnce
+      size: "50Gi"
+      storageClass: "" # empty => default storage class
+      annotations: {}
+    mountPath: "/repos"
+
+  resources:
+    requests:
+      cpu: "200m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+
+# Defaults for each commit-diff-context-mcp unit (server)
+unitDefaults:
+  replicaCount: 1
+
+  image:
+    registry: ""
+    repository: "commit-diff-context-mcp"
+    tag: "latest"
+    pullPolicy: Always
+
+  imagePullSecrets: [] # fallback to global.imagePullSecrets if empty
+
+  # Service exposing the MCP unit inside the cluster
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+
+  # Environment for the MCP unit container (db URL etc. usually templated from the unit's postgres service)
+  env: []
+  envFrom: []
+  extraEnv: {}
+
+  # ConfigMap for unit configuration
+  # Can be set as a dict of key-value pairs (config) or raw ConfigMap data (configMap)
+  config: {}
+    # SOME_CONFIG_KEY: "value"
+    # ANOTHER_KEY: "another_value"
+
+  # Raw ConfigMap data (alternative to config dict)
+  configMap: {}
+
+  # Probes (customize as needed)
+  livenessProbe: {}
+  readinessProbe: {}
+  startupProbe: {}
+
+  # Pod-level security contexts
+  podSecurityContext: {}
+  securityContext: {}
+
+  volumeMounts: []
+  volumes: []
+
+  # Git repository storage for each unit to clone and store repositories
+  gitRepositories:
+    persistence:
+      accessModes:
+        - ReadWriteOnce
+      size: "50Gi"
+      storageClass: "" # empty => default storage class
+      annotations: {}
+    mountPath: "/repos"
+
+  resources:
+    requests:
+      cpu: "200m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+
+# Defaults for the dedicated Postgres paired with each unit
+postgresDefaults:
+  image:
+    repository: "postgres-pgvector"
+    tag: "latest"
+    pullPolicy: Always
+
+  # Authentication for Postgres linked to each unit
+  auth:
+    username: "postgres"
+    database: "postgres"
+    # If provided, templates should use this secret for POSTGRES_PASSWORD (and optionally user/db),
+    # overriding password/autoGeneratePassword below.
+    existingSecret: ""
+    # If no existingSecret: when autoGeneratePassword=false, use the provided password as-is;
+    # when true, templates should generate and store a random password in a Secret.
+    password: "postgres"
+    autoGeneratePassword: false
+    # Templates may use a name pattern to create/find the secret for each unit
+    secretNameTemplate: '{{ include "commit-diff-context.fullname" . }}-{{ .unit.name }}-pg'
+
+  service:
+    type: ClusterIP
+    port: 5432
+    annotations: {}
+
+  # Persistent storage for Postgres
+  persistence:
+    enabled: true
+    accessModes:
+      - ReadWriteOnce
+    size: "10Gi"
+    storageClass: "" # empty => default storage class
+    annotations: {}
+
+  # Probes (customize as needed)
+  livenessProbe: {}
+  readinessProbe: {}
+  startupProbe: {}
+
+  # Pod-level security contexts
+  podSecurityContext: {}
+  securityContext: {}
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "1Gi"
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+# Declare zero or more MCP units. Each unit is an independently deployable set:
+# - One commit-diff-context-mcp Deployment + Service + Ingress
+# - One dedicated Postgres Deployment/StatefulSet + Service + PVC + Secret
+# The gateway may also create these dynamically at runtime; this section supports
+# declaring "seed" units when installing the chart.
+
+# Per-unit overrides (keyed by unit fullname)
+unitOverrides: {}
+  # cdc-commit-diff-context-one:
+  #   replicaCount: 2
+  #   annotations:
+  #     custom-annotation: "value"
+
+jobs:
+  - name: "unique-project-based-url"
+    cell: "unique"
+    # Max capacity metadata; not used by templates by default, but available for labelling/annotation
+    maxUsers: 1
+
+    # Override defaults for this unit (all fields optional)
+    image:
+      repository: "commit-diff-context-mcp"
+      tag: "latest"
+
+    env:
+      - name: SPRING_PROFILES_ACTIVE
+        value: "prod,kafka"
+      - name: KEY_PATH
+        value: "/etc/tls-certs"
+      - name: SOURCES_ASSIGNED_PATH
+        value: ""
+      - name: SOURCES_ASSIGNED_COORDINATES
+        value: ""
+      - name: SOURCES_ASSIGNED_RUN_ID
+        value: ""
+
+    extraEnv:
+      SPRING_MAIN_BANNER-MODE: "off"
+
+    resources:
+      requests:
+        cpu: "300m"
+        memory: "768Mi"
+      limits:
+        cpu: "1500m"
+        memory: "3Gi"
+
+    # Per-unit Postgres overrides
+    postgres:
+      auth:
+        database: "postgres"
+        autoGeneratePassword: false
+        existingSecret: ""
+        password: "postgres"
+      persistence:
+        size: "5Gi"
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "256Mi"
+        limits:
+          cpu: "500m"
+          memory: "1Gi"
+
+units:
+ - name: "one"
+   # Max capacity metadata; not used by templates by default, but available for labelling/annotation
+   maxUsers: 50
+
+   # Override defaults for this unit (all fields optional)
+   image:
+     repository: "commit-diff-context-mcp"
+     tag: "latest"
+
+   env:
+     - name: SPRING_PROFILES_ACTIVE
+       value: "prod"
+     - name: KEY_PATH
+       value: "/etc/tls-certs"
+   extraEnv:
+     SPRING_MAIN_BANNER-MODE: "off"
+
+   resources:
+     requests:
+       cpu: "300m"
+       memory: "768Mi"
+     limits:
+       cpu: "1500m"
+       memory: "3Gi"
+
+   # Per-unit Postgres overrides
+   postgres:
+     auth:
+       database: "postgres"
+       autoGeneratePassword: false
+       existingSecret: ""
+       password: "postgres"
+     persistence:
+       size: "5Gi"
+     resources:
+       requests:
+         cpu: "100m"
+         memory: "256Mi"
+       limits:
+         cpu: "500m"
+         memory: "1Gi"
+
+# - name: "two"
+#   maxUsers: 75
+#
+#   image:
+#     repository: "commit-diff-context-mcp"
+#     tag: "latest"
+#
+#   env:
+#     - name: SPRING_PROFILES_ACTIVE
+#       value: "prod"
+#   extraEnv:
+#     SPRING_MAIN_BANNER-MODE: "off"
+#
+#   resources:
+#     requests:
+#       cpu: "300m"
+#       memory: "768Mi"
+#     limits:
+#       cpu: "1500m"
+#       memory: "3Gi"
+#
+#   postgres:
+#     auth:
+#       database: "commit-diff-mcp-two-pg"
+#       autoGeneratePassword: false
+#       existingSecret: ""
+#       password: "postgres"
+#     persistence:
+#       size: "5Gi"
+#     resources:
+#       requests:
+#         cpu: "100m"
+#         memory: "256Mi"
+#       limits:
+#         cpu: "500m"
+#         memory: "1Gi"
+#
+# - name: "three"
+#   maxUsers: 100
+#
+#   image:
+#     repository: "commit-diff-context-mcp"
+#     tag: "latest"
+#
+#   env:
+#     - name: SPRING_PROFILES_ACTIVE
+#       value: "prod"
+#   extraEnv:
+#     SPRING_MAIN_BANNER-MODE: "off"
+#
+#   resources:
+#     requests:
+#       cpu: "300m"
+#       memory: "768Mi"
+#     limits:
+#       cpu: "1500m"
+#       memory: "3Gi"
+#
+#   postgres:
+#     auth:
+#       database: "commit-diff-mcp-three-pg"
+#       autoGeneratePassword: false
+#       existingSecret: ""
+#       password: "postgres"
+#     persistence:
+#       size: "5Gi"
+#     resources:
+#       requests:
+#         cpu: "100m"
+#         memory: "256Mi"
+#       limits:
+#         cpu: "500m"
+#         memory: "1Gi"
+
+# PodDisruptionBudgets (disabled by default)
+podDisruptionBudget:
+  gateway:
+    enabled: false
+    minAvailable: 1
+  unit:
+    enabled: false
+    minAvailable: 1
+  postgres:
+    enabled: false
+    minAvailable: 1
+
+# HorizontalPodAutoscaler toggles (disabled by default)
+autoscaling:
+  gateway:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 75
+    targetMemoryUtilizationPercentage: 80
+  unit:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 75
+    targetMemoryUtilizationPercentage: 80
+
+# Ingress Controller: NGINX (expects postgres-nginx subchart dependency in Chart.yaml)
+ingress-nginx:
+  enabled: true
+  controller:
+    extraArgs:
+      tcp-services-configmap: "$(POD_NAMESPACE)/postgres-nginx-tcp"
+    ingressClassResource:
+      enabled: true
+      name: nginx
+      default: true
+    ingressClass: nginx
+    service:
+      type: LoadBalancer
+    metrics:
+      enabled: false
+  # TCP port mappings for pgbouncer (port 5432)
+  tcp:
+    5432: "default/postgres-nginx-tcp:5432"
+    9000: "minio/minio:9000"
+    9001: "minio/minio-console:9001"
+    9094: "kafka/kafka-0-external:9094"
+
+# Root ingress that routes external traffic to the gateway service.
+# Templates should read this section and render an Ingress that points to the gateway Service
+# instead of enabling the gateway's own ingress. This allows a single controller to front everything.
+rootIngress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+  rules:
+    - host: "objects.{{ .Values.global.domain }}"
+      serviceName: 'minio'
+      servicePort: 9000
+    - host: "minio.{{ .Values.global.domain }}"
+      serviceName: 'minio-console'
+      servicePort: 9001
+    - host: "kafka.{{ .Values.global.domain }}"
+      serviceName: 'kafka-0-external'
+      servicePort: 9094
+    - host: "{{ .Values.global.domain }}"
+      serviceName: '{{ include "commit-diff-context.gatewayServiceName" . }}'
+      servicePort: 8080
+    - host: "authorization.{{ .Values.global.domain }}"
+      serviceName: '{{ include "commit-diff-context.authorization.fullname" . }}'
+      servicePort: 8080
+  tls:
+    - secretName: "{{ .Values.global.tls.secretName }}"
+      hosts:
+        - "{{ .Values.global.domain }}"
+        - "authorization.{{ .Values.global.domain }}"
+        - "objects.{{ .Values.global.domain }}"
+        - "minio.{{ .Values.global.domain }}"
+
+# Authorization server (single instance, internal access via ClusterIP)
+authorization:
+  replicaCount: 1
+
+  image:
+    registry: ""
+    repository: "authorization-server"
+    tag: "latest"
+    pullPolicy: Always
+
+  imagePullSecrets: [] # fallback to global.imagePullSecrets if empty
+
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+
+  # No external ingress for authorization; reached internally by other services
+  ingress:
+    enabled: false
+
+  env:
+    - name: KEY_PATH
+      value: "/etc/tls-certs"
+    - name: POSTGRES_HOST
+      value: "cdc-commit-diff-context-authorization-pg"
+    - name: POSTGRES_PORT
+      value: "5432"
+    - name: POSTGRES_DATABASE
+      value: "postgres"
+    - name: DOCKER_COMPOSE_ENABLED
+      value: "false"
+  envFrom: []
+  extraEnv: {}
+
+  # ConfigMap for authorization server configuration
+  # Can be set as a dict of key-value pairs (config) or raw ConfigMap data (configMap)
+  config: {}
+    # SOME_CONFIG_KEY: "value"
+    # ANOTHER_KEY: "another_value"
+
+  # Raw ConfigMap data (alternative to config dict)
+  configMap: {}
+
+  podSecurityContext: {}
+  securityContext: {}
+
+  livenessProbe: {}
+  readinessProbe: {}
+  startupProbe: {}
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "1Gi"
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+  # Dedicated Postgres database for authorization server
+  postgres:
+    # Per-service Postgres overrides (all fields optional)
+    image:
+      repository: "postgres-pgvector"
+      tag: "latest"
+      pullPolicy: Always
+
+    auth:
+      # Optional: use an externally managed secret for database credentials
+      existingSecret: ""
+      # Optional: override default username
+      username: "postgres"
+      # Optional: override default database name
+      database: "postgres"
+      # Optional: provide password (only used if autoGeneratePassword=false and no existingSecret)
+      password: "postgres"
+      # Auto-generate secure password and store in a Secret
+      autoGeneratePassword: false
+
+    service:
+      type: ClusterIP
+      port: 5432
+      annotations: {}
+
+    # Persistent storage for Postgres
+    persistence:
+      enabled: true
+      accessModes:
+        - ReadWriteOnce
+      size: "10Gi"
+      storageClass: ""
+      annotations: {}
+
+    # Probes (customize as needed)
+    livenessProbe: {}
+    readinessProbe: {}
+    startupProbe: {}
+
+    # Pod-level security contexts
+    podSecurityContext: {}
+    securityContext: {}
+
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "256Mi"
+      limits:
+        cpu: "500m"
+        memory: "1Gi"
+
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    podAnnotations: {}
+
+pgbouncer:
+  enabled: false
+
+  image:
+    registry: "k3d-registry.rewar-d.xyz:5005"
+    repository: "edoburu/pgbouncer"
+    tag: "latest"
+    pullPolicy: Always
+  imagePullSecrets: [] # falls back to global.imagePullSecrets
+
+  replicaCount: 1
+
+  service:
+    type: ClusterIP # LoadBalancer/NodePort if you need out-of-cluster access
+    port: 5432
+    annotations: {}
+
+  # Include these automatically (uses DATABASE_URLS environment variable)
+  includeAuthorization: true
+  includeGateway: true
+  includeUnits: true
+
+  # Additional static DBs (outside of your chart resources, or cross-namespace)
+  # Each entry requires: user, password, host, port (optional, defaults to 5432), dbname, name (optional, defaults to dbname)
+  # Note: Authorization and Gateway databases are automatically generated from their respective configs
+  databases:
+    static: []
+  config:
+    # pgbouncer.ini configuration
+    poolMode: "transaction"
+    maxClientConn: "2000"
+    defaultPoolSize: "50"
+    minPoolSize: "5"
+    reservePoolSize: "20"
+    idleTransactionTimeout: "30"
+    statsPeriod: "10"
+    serverResetQuery: "DISCARD ALL"
+    # Additional pgbouncer.ini settings can be added here
+    # listenPort: "5432"
+    # listenAddr: "0.0.0.0"
+
+  # User credentials for pgbouncer - these go into userlist.txt
+  users:
+    postgres: "postgres"
+    # Additional users can be added here: username: "password"
+
+  # pgbouncer.ini file content (for advanced configuration)
+  # If not provided, a default config will be generated from the config dict above
+  pgbouncerIni: ""
+
+  podSecurityContext: {}
+  resources: {}
+  podAnnotations: {}

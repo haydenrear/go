@@ -2,6 +2,8 @@ module github.com/haydenrear/orchestrator
 
 go 1.25
 
+replace github.com/haydenrear/lib => ../lib
+
 require (
 	github.com/twmb/franz-go v1.20.3 // or latest
 	k8s.io/api v0.34.0
@@ -9,7 +11,10 @@ require (
 	k8s.io/client-go v0.34.0
 )
 
-require helm.sh/helm/v3 v3.19.0
+require (
+	github.com/haydenrear/lib v0.0.0-00010101000000-000000000000
+	helm.sh/helm/v3 v3.19.0
+)
 
 require (
 	dario.cat/mergo v1.0.1 // indirect

@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	_ "github.com/containerd/containerd/services/server/config"
+	configLib "github.com/haydenrear/lib"
 	"github.com/lib/pq"
 	"github.com/pgvector/pgvector-go"
 	"github.com/segmentio/kafka-go"
@@ -69,10 +71,12 @@ type SymbolSignature struct {
 	UpdatedBy                 string    `json:"updatedBy"`
 }
 
-// IndexEvent types are no longer needed - we pass raw JSON through
-// Event routing is determined by the presence of specific fields
+type PersisterConfig struct {
+	ConnectionString string
+	KafkaBroker      string
+	IndexTopic       string
+}
 
-// Database manager
 type DBManager struct {
 	db *sql.DB
 	mu sync.Mutex
@@ -568,18 +572,28 @@ func (kc *KafkaConsumer) Start(ctx context.Context) error {
 
 func main() {
 	// Configuration
-	dbConnectionString := os.Getenv("DATABASE_URL")
-	if dbConnectionString == "" {
-		dbConnectionString = "user=postgres password=postgres dbname=commit_diff_context host=localhost port=5432 sslmode=disable"
+	configFile := os.Getenv("PERSISTER_CONFIG")
+
+	if configFile == "" {
+		configFile = "resources/persister.toml"
+	}
+	persister := PersisterConfig{}
+	err := configLib.LoadConfig(configFile, persister)
+
+	if err != nil {
+		log.Fatalf("Failed to initialize configuration properties: %v", err)
 	}
 
-	kafkaBrokers := []string{"localhost:9092"}
-	kafkaTopic := "index-event"
+	dbConnectionString := persister.ConnectionString
+
+	kafkaBrokers := []string{persister.KafkaBroker}
+	kafkaTopic := persister.IndexTopic
 
 	log.Println("Starting persister service...")
 
 	// Initialize database
 	dbManager, err := NewDBManager(dbConnectionString)
+
 	if err != nil {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}

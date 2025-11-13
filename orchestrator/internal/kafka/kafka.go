@@ -2,10 +2,14 @@ package kafka
 
 import (
 	"context"
-	"encoding/json"
-	"github.com/twmb/franz-go/pkg/kgo"
 	"log"
+
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/haydenrear/orchestrator/internal/events"
 )
+
+type Handler[T events.IndexEvent] func(context.Context, T) error
 
 type Config struct {
 	Brokers       []string
@@ -13,14 +17,7 @@ type Config struct {
 	Topic         string
 	MaxInFlight   int
 	CommitOnStart bool
-	OnMessage     func(context.Context, Event) error
-}
-
-type Event struct {
-	RunID      string `json:"run_id"`
-	LibraryDir string `json:"library_dir"`
-	// optional knobs you can pass through to Helm values
-	ImageTag string `json:"image_tag,omitempty"`
+	Handlers      func(ctx context.Context, ev events.IndexEvent) error
 }
 
 type Consumer struct {
@@ -44,6 +41,8 @@ func NewConsumer(cfg Config) (*Consumer, error) {
 }
 
 func (c *Consumer) Run(ctx context.Context) error {
+
+	// Start janitor
 	for {
 		fetches := c.cl.PollFetches(ctx)
 		if errs := fetches.Errors(); len(errs) > 0 {
@@ -55,17 +54,19 @@ func (c *Consumer) Run(ctx context.Context) error {
 		iter := fetches.RecordIter()
 		for !iter.Done() {
 			rec := iter.Next()
-			var ev Event
-			if err := json.Unmarshal(rec.Value, &ev); err != nil {
-				log.Printf("bad message: %v", err)
+
+			ev, err := events.DecodeIndexEvent(rec.Value, rec.Headers)
+			if err != nil {
+				log.Printf("bad message: %v (offset=%d)", err, rec.Offset)
+				// Decide if you want to DLQ instead of committing
 				c.cl.CommitRecords(ctx, rec)
 				continue
 			}
 
 			// process with at-least-once semantics
-			if err := c.cfg.OnMessage(ctx, ev); err != nil {
-				log.Printf("job error (will not commit): %v runID=%s", err, ev.RunID)
-				continue // message will be re-delivered, rely on idempotency
+			if err := c.cfg.Handlers(ctx, ev); err != nil {
+				log.Printf("job error (will not commit): %v kind=%s", err, ev.Kind())
+				continue // rely on idempotency for redelivery
 			}
 
 			c.cl.CommitRecords(ctx, rec)
