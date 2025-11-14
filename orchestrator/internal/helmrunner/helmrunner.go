@@ -28,7 +28,7 @@ type Runner struct {
 	Settings   *installer.EnvSettings
 	Cfg        *config.RunnerConfig
 	Kube       kubernetes_client.KubernetesClient
-	CapMu      locker.Locker
+	Locker     locker.Locker
 	Installer  installer.Installer
 	HelmClient helm_client.HelmClient
 }
@@ -40,7 +40,7 @@ func NewRunner(Settings *installer.EnvSettings, Cfg *config.RunnerConfig, Kube k
 		Settings:   Settings,
 		Cfg:        Cfg,
 		Kube:       Kube,
-		CapMu:      CapMu,
+		Locker:     CapMu,
 		Installer:  Installer,
 		HelmClient: HelmClient,
 	}
@@ -126,11 +126,6 @@ func (r *Runner) HandleEvent(ctx context.Context, ev events.SourcesAssignedEvent
 	if exists && (st == release.StatusDeployed || st == release.StatusPendingUpgrade) {
 		log.Printf("release exists; checking job completion runID=%s", ev.RunID)
 		return nil
-		//if done, _, _ := r.waitForJob(ctx, ns, ev.RunID, 5*time.Second, 0); done {
-		//	// uninstall and return
-		//	_ = r.uninstall(ctx, ns, releaseName)
-		//	return nil
-		//}
 	}
 
 	vals := DoReplaceFrom(ev, r.Cfg.ChartPath)

@@ -59,6 +59,33 @@ func TestHelmJobDeploy(t *testing.T) {
 
 	counter := 0
 
+	mockApp.Runner.HelmClient.(*helm_client.MockHelmClient).ReleaseStatus = func() (release.Status, bool, error) {
+		return release.StatusUninstalled, false, nil
+	}
+
+	mockApp.Runner.Installer.(*installer.NoOpInstaller).ActiveJobs = func() int {
+		counter += 1
+
+		if counter == 1 || counter == 2 {
+			return 100
+		}
+
+		return 8
+	}
+
+	err = h.HandleEvent(context.Background(), events.SourcesAssignedEvent{"run-id", "a-path", "coords"})
+
+	if err != nil {
+		log.Fatalf("Did not do anything with the event %v!", err)
+	}
+
+	if counter != 4 {
+		t.Fatalf("Did not call expected number of times!")
+	}
+
+}
+
+func setNamespaceResult(counter int, client *kubernetes_client.MockKubernetesClient) int {
 	namespaceListCantAddYet := func() (*v3.NamespaceList, error) {
 		counter += 1
 		if counter == 1 {
@@ -84,32 +111,8 @@ func TestHelmJobDeploy(t *testing.T) {
 		}, nil
 	}
 
-	mockApp.Runner.HelmClient.(*helm_client.MockHelmClient).ReleaseStatus = func() (release.Status, bool, error) {
-		return release.StatusUninstalled, false, nil
-	}
-
-	mockApp.Runner.Installer.(*installer.NoOpInstaller).ActiveJobs = func() int {
-		counter += 1
-
-		if counter == 1 || counter == 2 {
-			return 100
-		}
-
-		return 8
-	}
-
 	client.NamespaceList = namespaceListCantAddYet
-
-	err = h.HandleEvent(context.Background(), events.SourcesAssignedEvent{"run-id", "a-path", "coords"})
-
-	if err != nil {
-		log.Fatalf("Did not do anything with the event %v!", err)
-	}
-
-	if counter != 4 {
-		t.Fatalf("Did not call expected number of times!")
-	}
-
+	return counter
 }
 
 func createNamespace(number int) []v3.Namespace {

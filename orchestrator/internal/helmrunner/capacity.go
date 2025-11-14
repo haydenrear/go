@@ -29,16 +29,17 @@ func (r *Runner) waitForRoomThen(ctx context.Context, maxActive int, toDo func(c
 		}
 
 		active, err := r.CountActiveJobs(ctx)
+
 		if err != nil {
 			log.Printf("capacity: CountActiveJobs error: %v", err)
 		} else if active < maxActive {
 			// One admission attempt wrapped in an inner func so defer runs each time.
 			attempt := func() error {
-				if err := r.CapMu.Acquire(ctx); err != nil {
+				if err := r.Locker.Acquire(ctx); err != nil {
 					return err
 				}
 				defer func() {
-					if relErr := r.CapMu.Release(ctx); relErr != nil {
+					if relErr := r.Locker.Release(ctx); relErr != nil {
 						log.Printf("capacity: release lock error: %v", relErr)
 					}
 				}()
