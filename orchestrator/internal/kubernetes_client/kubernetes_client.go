@@ -52,10 +52,15 @@ func (k RealKubernetesClient) ListNamespaces(ctx context.Context) (*v3.Namespace
 }
 
 type MockKubernetesClient struct {
+	NamespaceList func() (*v3.NamespaceList, error)
 }
 
 func (k MockKubernetesClient) List(ctx context.Context, opts v1.ListOptions, namespace string) (*v2.JobList, error) {
-	return nil, nil
+	return &v2.JobList{
+		TypeMeta: v1.TypeMeta{},
+		ListMeta: v1.ListMeta{},
+		Items:    []v2.Job{},
+	}, nil
 }
 
 func (k MockKubernetesClient) EnsureNamespace(ctx context.Context, ns string) error {
@@ -67,5 +72,5 @@ func (k MockKubernetesClient) DeleteNamespace(ctx context.Context, ns string) er
 }
 
 func (k MockKubernetesClient) ListNamespaces(ctx context.Context) (*v3.NamespaceList, error) {
-	return nil, nil
+	return k.NamespaceList()
 }

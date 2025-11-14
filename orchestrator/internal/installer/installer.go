@@ -24,11 +24,15 @@ func NewEnvSettings() *EnvSettings {
 }
 
 type NoOpInstaller struct {
-	MockItems *list.List
+	MockItems  *list.List
+	ActiveJobs func() int
 }
 
 func (r NoOpInstaller) DoInstallOrUpgrade(ctx context.Context, ns string, values map[string]any, name string) error {
 	log.Printf("Did install")
+	if r.MockItems == nil {
+		r.MockItems = &list.List{}
+	}
 	if r.MockItems.PushFront("did!") == nil {
 		log.Printf("Unable to add to list.")
 	}
@@ -37,5 +41,5 @@ func (r NoOpInstaller) DoInstallOrUpgrade(ctx context.Context, ns string, values
 
 func (r NoOpInstaller) CountActiveJobs(ctx context.Context) (int, error) {
 	log.Printf("Did install")
-	return 0, nil
+	return r.ActiveJobs(), nil
 }

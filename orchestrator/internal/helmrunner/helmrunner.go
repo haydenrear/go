@@ -36,7 +36,7 @@ type Runner struct {
 func NewRunner(Settings *installer.EnvSettings, Cfg *config.RunnerConfig, Kube kubernetes_client.KubernetesClient,
 	CapMu locker.Locker, Installer installer.Installer, HelmClient helm_client.HelmClient) *Runner {
 	return &Runner{
-		pool:       make(chan struct{}),
+		pool:       make(chan struct{}, 1),
 		Settings:   Settings,
 		Cfg:        Cfg,
 		Kube:       Kube,

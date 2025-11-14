@@ -115,6 +115,8 @@ func NewRunnerConfig(cfg *HelmConfig) *RunnerConfig {
 		WorkerConcurrency: cfg.WorkerConcurrency,
 		ReleaseTimeout:    cfg.ReleaseTimeout,
 		HelmConfig:        cfg,
+		MaxActiveJobs:     10,
+		ScanInterval:      3 * time.Second,
 	}
 }
 

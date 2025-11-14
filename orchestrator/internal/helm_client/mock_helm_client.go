@@ -8,9 +8,13 @@ import (
 )
 
 type MockHelmClient struct {
+	ReleaseStatus func() (release.Status, bool, error)
 }
 
 func (h MockHelmClient) GetReleaseStatus(ctx context.Context, settings *installer.EnvSettings, ns, name string) (release.Status, bool, error) {
+	if h.ReleaseStatus != nil {
+		return h.ReleaseStatus()
+	}
 	return release.StatusDeployed, true, nil
 }
 
