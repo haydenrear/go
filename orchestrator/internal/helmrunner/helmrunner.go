@@ -2,7 +2,6 @@ package helmrunner
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -24,7 +23,6 @@ import (
 )
 
 type Runner struct {
-	pool       chan struct{}
 	Settings   *installer.EnvSettings
 	Cfg        *config.RunnerConfig
 	Kube       kubernetes_client.KubernetesClient
@@ -36,7 +34,6 @@ type Runner struct {
 func NewRunner(Settings *installer.EnvSettings, Cfg *config.RunnerConfig, Kube kubernetes_client.KubernetesClient,
 	CapMu locker.Locker, Installer installer.Installer, HelmClient helm_client.HelmClient) *Runner {
 	return &Runner{
-		pool:       make(chan struct{}, 1),
 		Settings:   Settings,
 		Cfg:        Cfg,
 		Kube:       Kube,
@@ -109,13 +106,6 @@ func (r *Runner) IsActive(ctx context.Context, runID string) (bool, error) {
 
 // HandleEvent maps Kafka event -> Helm install/monitor/uninstall
 func (r *Runner) HandleEvent(ctx context.Context, ev events.SourcesAssignedEvent) error {
-	select {
-	case r.pool <- struct{}{}:
-	default:
-		return errors.New("backpressure: workers busy")
-	}
-	defer func() { <-r.pool }()
-
 	ns := fmt.Sprintf("jobs-%s", ev.RunID)
 	releaseName := fmt.Sprintf("job-%s", ev.RunID)
 

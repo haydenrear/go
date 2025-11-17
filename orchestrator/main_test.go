@@ -22,8 +22,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func TestLodConfig(t *testing.T) {
+func init() {
+	log.Printf("Setting orchestrator config.")
 	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
+}
+
+func TestLodConfig(t *testing.T) {
 	out := config.LoadConfig()
 	f, err := os.ReadFile(out.Kubeconfig)
 
@@ -39,8 +43,6 @@ func TestHelmJobDeploy(t *testing.T) {
 	testItem, _ := inject.MockTest()
 
 	log.Printf("%v", testItem)
-
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	h, err := inject.MockInitializeRunner()
 
@@ -109,7 +111,6 @@ func createNamespace(number int) []v3.Namespace {
 
 func TestMerge(t *testing.T) {
 
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 	cfg := config.LoadConfig()
 
 	vals := helmrunner.DoReplaceFrom(events.SourcesAssignedEvent{"third", "third", "third"}, cfg.ChartPath)
@@ -140,7 +141,6 @@ func TestMerge(t *testing.T) {
 // TestSourcesAssignedFailedEvent tests handling of SourcesAssignedFailedEvent
 // which should trigger cleanup with namespace deletion
 func TestSourcesAssignedFailedEvent(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -188,7 +188,6 @@ func TestSourcesAssignedFailedEvent(t *testing.T) {
 // TestSourcesAssignedErrorEvent tests handling of SourcesAssignedErrorEvent
 // which should trigger cleanup WITHOUT namespace deletion
 func TestSourcesAssignedErrorEvent(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -228,7 +227,6 @@ func TestSourcesAssignedErrorEvent(t *testing.T) {
 // TestIndexingFinishedEvent tests handling of IndexingFinishedEvent
 // which should trigger cleanup with namespace deletion
 func TestIndexingFinishedEvent(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -267,7 +265,6 @@ func TestIndexingFinishedEvent(t *testing.T) {
 // TestIndexingErrEventTerminal tests handling of terminal IndexingErrEvent
 // which should trigger cleanup with namespace deletion
 func TestIndexingErrEventTerminal(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -307,7 +304,6 @@ func TestIndexingErrEventTerminal(t *testing.T) {
 // TestIndexingErrEventNonTerminal tests handling of non-terminal IndexingErrEvent
 // which should trigger cleanup WITHOUT namespace deletion
 func TestIndexingErrEventNonTerminal(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -344,10 +340,9 @@ func TestIndexingErrEventNonTerminal(t *testing.T) {
 	}
 }
 
-// TestBackpressureWhenSlotFull tests that HandleEvent returns backpressure error when worker pool is full
+// TestConcurrentExecution tests that HandleEvent returns backpressure error when worker pool is full
 // The pool size is 1, so we hold it with a blocking install, then verify subsequent requests get backpressure
-func TestBackpressureWhenSlotFull(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
+func TestConcurrentExecution(t *testing.T) {
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -366,11 +361,10 @@ func TestBackpressureWhenSlotFull(t *testing.T) {
 
 	// Make the installer block for a few seconds to hold the pool slot
 	installer := runner.Installer.(*installer.NoOpInstaller)
-	blockDuration := 4 * time.Second
-	didAcquire := false
+	blockDuration := 1 * time.Second
+
 	installer.InstallOrUpgradeFn = func(ctx context.Context, ns string, values map[string]any, name string) error {
 		log.Printf("Starting install.")
-		didAcquire = true
 		// Simulate work by sleeping
 		time.Sleep(blockDuration)
 		return nil
@@ -397,17 +391,11 @@ func TestBackpressureWhenSlotFull(t *testing.T) {
 		log.Printf("Finished :%v", err)
 	}()
 
-	for {
-		if didAcquire {
-			break
-		}
-
-		time.Sleep(50)
-	}
+	startTime := time.Now()
 
 	// Third goroutine: try to handle event with timeout - should get backpressure quickly
 	// Use a timeout of 500ms, which is much less than blockDuration
-	ctx, cancel := context.WithTimeout(context.Background(), 2000*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 3100*time.Millisecond)
 	defer cancel()
 
 	// Send in a separate goroutine to not block
@@ -416,42 +404,28 @@ func TestBackpressureWhenSlotFull(t *testing.T) {
 		results <- runner.HandleEvent(ctx, ev)
 	}()
 
-	var newError error
-	// Collect the third result with a short timeout
-	select {
-	case err := <-results:
-		// The third request should fail with backpressure or context deadline
-		if err != nil {
-			newError = err
-			errStr := err.Error()
-			if !contains(errStr, "backpressure") && !contains(errStr, "context deadline") {
-				t.Fatalf("Expected backpressure or context error, got: %v", err)
-			}
-		}
-		// Check if it's either backpressure or context deadline
-	case <-time.After(3 * time.Second):
-		t.Fatalf("Timed out waiting for result")
-	}
-
-	if newError == nil {
-		t.Fatalf("Error was nil. Should have found at least one error waiting.")
-	}
-
 	// Collect the other results (they may still be running)
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 3; i++ {
 		select {
 		case <-results:
 			// Got one of the other results, continue
-		case <-time.After(6 * time.Second):
+		case <-time.After(3050 * time.Millisecond):
 			t.Fatalf("Failed to finish. Suspected deadlock!")
 		}
+	}
+
+	newTime := time.Now()
+
+	totalTime := newTime.Sub(startTime)
+
+	if totalTime.Milliseconds() < 3010 {
+		t.Fatalf("Total time was less than possible time - concurrenct execution detected!")
 	}
 
 }
 
 // TestCleanupRunIdempotency tests that CleanupRun can be called multiple times safely
 func TestCleanupRunIdempotency(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -500,7 +474,6 @@ func TestCleanupRunIdempotency(t *testing.T) {
 
 // TestCleanupWithoutNamespaceDeletion tests that CleanupRun respects deleteNS flag
 func TestCleanupWithoutNamespaceDeletion(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -537,7 +510,6 @@ func TestCleanupWithoutNamespaceDeletion(t *testing.T) {
 
 // TestIsActive checks if a job is considered active
 func TestIsActive(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -600,7 +572,6 @@ func TestIsActive(t *testing.T) {
 
 // TestReleaseStatusCheckWithExistingRelease tests checking status when release exists
 func TestReleaseStatusCheckWithExistingRelease(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -628,7 +599,6 @@ func TestReleaseStatusCheckWithExistingRelease(t *testing.T) {
 
 // TestHandleEventIdempotency tests that duplicate events don't cause duplicate installs
 func TestHandleEventIdempotency(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -716,7 +686,6 @@ func resetMocks(mockApp *app.OrchestratorApp) {
 
 // TestJanitorCleanupExpiredActiveJobs tests that janitor cleans up jobs that exceeded TTL
 func TestJanitorCleanupExpiredActiveJobs(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -814,7 +783,6 @@ func TestJanitorCleanupExpiredActiveJobs(t *testing.T) {
 
 // TestJanitorCleanupFailedJobs tests that janitor cleans up terminal failed jobs
 func TestJanitorCleanupFailedJobs(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -900,7 +868,6 @@ func TestJanitorCleanupFailedJobs(t *testing.T) {
 
 // TestJanitorIgnoresNonJobNamespaces tests that janitor ignores namespaces without the job prefix
 func TestJanitorIgnoresNonJobNamespaces(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -939,7 +906,6 @@ func TestJanitorIgnoresNonJobNamespaces(t *testing.T) {
 
 // TestJanitorHandlesUnlabeledJobs tests that janitor skips jobs without runID label
 func TestJanitorHandlesUnlabeledJobs(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -998,7 +964,6 @@ func TestJanitorHandlesUnlabeledJobs(t *testing.T) {
 
 // TestConcurrentSourcesAssignedEvents tests handling multiple concurrent SourcesAssignedEvent requests
 func TestConcurrentSourcesAssignedEvents(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -1065,7 +1030,6 @@ func TestConcurrentSourcesAssignedEvents(t *testing.T) {
 
 // TestUninstallReleaseError tests handling of uninstall failures
 func TestUninstallReleaseError(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
@@ -1103,7 +1067,6 @@ func TestUninstallReleaseError(t *testing.T) {
 // TestNamespaceDeletionError tests handling of namespace deletion failures
 // Note: uninstall errors are returned, but namespace deletion errors are logged and tolerated
 func TestNamespaceDeletionError(t *testing.T) {
-	os.Setenv("ORCHESTRATOR_CONFIG", "/Users/hayde/IdeaProjects/commit-diff-context-parent/go/resources/orchestrator.toml")
 
 	mockApp, _ := inject.InitializeMockApp()
 	resetMocks(mockApp)
