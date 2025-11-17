@@ -83,6 +83,7 @@ func (r *Runner) CleanupRun(ctx context.Context, runID UninstallEvent, deleteNS 
 		if err := r.Kube.DeleteNamespace(ctx, ns); err != nil {
 			// Namespace might already be gone; log and continue.
 			log.Printf("cleanup: delete namespace %s: %v", ns, err)
+			return err
 		}
 	}
 	return nil
@@ -230,6 +231,16 @@ func (r *Runner) uninstall(ctx context.Context, ns, name string) error {
 
 func (r *Runner) releaseStatus(ctx context.Context, ns, name string) (release.Status, bool, error) {
 	return r.HelmClient.GetReleaseStatus(ctx, r.Settings, ns, name)
+}
+
+// ReleaseStatus is a public wrapper for testing
+func (r *Runner) ReleaseStatus(ctx context.Context, ns, name string) (release.Status, bool, error) {
+	return r.releaseStatus(ctx, ns, name)
+}
+
+// ScanOnce is a public wrapper for testing the janitor
+func (r *Runner) ScanOnce(ctx context.Context, cfg *config.JanitorConfig) {
+	r.scanOnce(ctx, cfg)
 }
 
 // waitForJob watches for a Job with label runID=<runID>, name defaults to "work" in your chart

@@ -24,6 +24,8 @@ func (r *Runner) waitForRoomThen(ctx context.Context, maxActive int, toDo func(c
 	for {
 		select {
 		case <-ctx.Done():
+
+			log.Printf("Found done context - returning ctx error.")
 			return ctx.Err()
 		default:
 		}

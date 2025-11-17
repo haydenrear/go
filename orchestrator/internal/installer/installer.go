@@ -24,22 +24,44 @@ func NewEnvSettings() *EnvSettings {
 }
 
 type NoOpInstaller struct {
-	MockItems  *list.List
-	ActiveJobs func() int
+	MockItems            *list.List
+	ActiveJobs           func() int
+	InstallOrUpgradeFn   func(ctx context.Context, ns string, values map[string]any, name string) error
+	InstalledReleases    []installedRelease
+	CountActiveJobsError error
 }
 
-func (r NoOpInstaller) DoInstallOrUpgrade(ctx context.Context, ns string, values map[string]any, name string) error {
+type installedRelease struct {
+	Namespace string
+	Name      string
+	Values    map[string]any
+}
+
+func (r *NoOpInstaller) DoInstallOrUpgrade(ctx context.Context, ns string, values map[string]any, name string) error {
 	log.Printf("Did install")
-	if r.MockItems == nil {
-		r.MockItems = &list.List{}
+	if r.InstalledReleases == nil {
+		r.InstalledReleases = []installedRelease{}
 	}
-	if r.MockItems.PushFront("did!") == nil {
-		log.Printf("Unable to add to list.")
+	r.InstalledReleases = append(r.InstalledReleases, installedRelease{Namespace: ns, Name: name, Values: values})
+
+	if r.MockItems == nil {
+		r.MockItems = list.New()
+	}
+	r.MockItems.PushFront("did!")
+
+	if r.InstallOrUpgradeFn != nil {
+		return r.InstallOrUpgradeFn(ctx, ns, values, name)
 	}
 	return nil
 }
 
-func (r NoOpInstaller) CountActiveJobs(ctx context.Context) (int, error) {
-	log.Printf("Did install")
-	return r.ActiveJobs(), nil
+func (r *NoOpInstaller) CountActiveJobs(ctx context.Context) (int, error) {
+	log.Printf("Did count active jobs")
+	if r.CountActiveJobsError != nil {
+		return 0, r.CountActiveJobsError
+	}
+	if r.ActiveJobs != nil {
+		return r.ActiveJobs(), nil
+	}
+	return 0, nil
 }

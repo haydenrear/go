@@ -5,7 +5,7 @@ import (
 
 	v2 "k8s.io/api/batch/v1"
 	v3 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1"
+	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -52,10 +52,16 @@ func (k RealKubernetesClient) ListNamespaces(ctx context.Context) (*v3.Namespace
 }
 
 type MockKubernetesClient struct {
-	NamespaceList func() (*v3.NamespaceList, error)
+	NamespaceList     func() (*v3.NamespaceList, error)
+	ListJobsFn        func(ctx context.Context, opts v1.ListOptions, namespace string) (*v2.JobList, error)
+	DeleteNamespaceFn func(ctx context.Context, ns string) error
+	DeletedNamespaces []string
 }
 
 func (k MockKubernetesClient) List(ctx context.Context, opts v1.ListOptions, namespace string) (*v2.JobList, error) {
+	if k.ListJobsFn != nil {
+		return k.ListJobsFn(ctx, opts, namespace)
+	}
 	return &v2.JobList{
 		TypeMeta: v1.TypeMeta{},
 		ListMeta: v1.ListMeta{},
@@ -67,7 +73,15 @@ func (k MockKubernetesClient) EnsureNamespace(ctx context.Context, ns string) er
 	return nil
 }
 
-func (k MockKubernetesClient) DeleteNamespace(ctx context.Context, ns string) error {
+func (k *MockKubernetesClient) DeleteNamespace(ctx context.Context, ns string) error {
+	if k.DeletedNamespaces == nil {
+		k.DeletedNamespaces = []string{}
+	}
+	k.DeletedNamespaces = append(k.DeletedNamespaces, ns)
+
+	if k.DeleteNamespaceFn != nil {
+		return k.DeleteNamespaceFn(ctx, ns)
+	}
 	return nil
 }
 
