@@ -446,6 +446,7 @@ func TestBackpressureWhenSlotFull(t *testing.T) {
 			t.Fatalf("Failed to finish. Suspected deadlock!")
 		}
 	}
+
 }
 
 // TestCleanupRunIdempotency tests that CleanupRun can be called multiple times safely
@@ -705,6 +706,10 @@ func resetMocks(mockApp *app.OrchestratorApp) {
 	}
 
 	kubeClient.DeleteNamespaceFn = func(ctx context.Context, ns string) error {
+		return nil
+	}
+
+	installerMock.InstallOrUpgradeFn = func(ctx context.Context, ns string, values map[string]any, name string) error {
 		return nil
 	}
 }
