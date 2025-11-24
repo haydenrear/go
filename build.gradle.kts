@@ -24,6 +24,11 @@ var dockerImages = arrayOf(
         "${registryBase}/go-persister",
         "${project.projectDir}/persister/src/main/docker",
         "goPersister"
+    ),
+    DockerContext(
+        "${registryBase}/go-orchestrator",
+        "${project.projectDir}/orchestrator/src/main/docker",
+        "goOrchestrator"
     )
 )
 
@@ -193,11 +198,40 @@ listOf("Orchestrator", "Persister")
         if (enableDocker && buildGoServices) {
             tasks.register<Copy>("copyGo${it}") {
                 duplicatesStrategy = DuplicatesStrategy.INCLUDE
-                from(file(layout.projectDirectory).resolve("persister/go.mod"),
-                    file(layout.projectDirectory).resolve("persister/main.go"))
-                into(file(layout.projectDirectory).resolve("${it.lowercase()}/src/main/docker"))
-                tasks.getByPath("goPersisterDockerImage")
-                    .dependsOn(project(":runner_code").tasks.getByName("runnerTask"), "copyGoPersister")
+                if (it.lowercase() == "orchestrator") {
+                    into(layout.projectDirectory.dir("orchestrator/src/main/docker"))
+
+                    // Top-level files
+                    from(layout.projectDirectory.file("orchestrator/go.mod"))
+                    from(layout.projectDirectory.file("orchestrator/main.go"))
+
+                    // Subdirectories: inject, internal, app
+                    from(layout.projectDirectory.dir("orchestrator/inject")) {
+                        into("inject")
+                    }
+                    from(layout.projectDirectory.dir("orchestrator/internal")) {
+                        into("internal")
+                    }
+                    from(layout.projectDirectory.dir("orchestrator/app")) {
+                        into("app")
+                    }
+
+                    tasks.getByPath("goOrchestratorDockerImage")
+                        .dependsOn(project(":runner_code").tasks.getByName("runnerTask"), "copyGoOrchestrator")
+                } else {
+                    into(layout.projectDirectory.dir("persister/src/main/docker"))
+
+                    from(layout.projectDirectory.dir("persister/config")) {
+                        into("config")
+                    }
+
+                    // Top-level files
+                    from(layout.projectDirectory.file("persister/go.mod"))
+                    from(layout.projectDirectory.file("persister/main.go"))
+                    tasks.getByPath("goPersisterDockerImage")
+                        .dependsOn(project(":runner_code").tasks.getByName("runnerTask"), "copyGoPersister")
+                }
+
             }
 
         }
@@ -300,13 +334,25 @@ listOf("Orchestrator", "Persister")
 
 if (enableDocker && buildGoServices) {
     tasks.getByPath("goBuildPersister").finalizedBy("buildDocker")
+    tasks.getByPath("goBuildOrchestrator").finalizedBy("buildDocker")
 
     tasks.register("buildDocker") {
-        dependsOn("goBuildPersister", "copyGoPersister", "goPersisterDockerImage")
+        dependsOn("goBuildPersister", "copyGoPersister", "goPersisterDockerImage",
+                    "goBuildOrchestrator", "copyGoOrchestrator", "goOrchestratorDockerImage",)
         doLast {
             delete(fileTree(Paths.get(projectDir.path, "persister/src/main/docker")) {
-                include("**/*.mod", "**/*.go")
+                include("**/*.mod", "**/*.go", "config")
             })
+            delete(fileTree(Paths.get(projectDir.path, "orchestrator/src/main/docker")) {
+                include("**/*.mod", "**/*.go", "app", "inject", "internal")
+            })
+
+            delete(
+                Paths.get(projectDir.path, "orchestrator/src/main/docker/app"),
+                Paths.get(projectDir.path, "orchestrator/src/main/docker/inject"),
+                Paths.get(projectDir.path, "orchestrator/src/main/docker/internal"),
+                Paths.get(projectDir.path, "persister/src/main/docker/config")
+            )
         }
     }
 

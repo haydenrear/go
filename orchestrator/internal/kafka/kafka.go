@@ -41,7 +41,6 @@ func NewConsumer(cfg *config.KafkaConfig) (*RealConsumer, error) {
 
 func (c *RealConsumer) Run(ctx context.Context) error {
 
-	// Start janitor
 	for {
 		fetches := c.cl.PollFetches(ctx)
 		if errs := fetches.Errors(); len(errs) > 0 {
@@ -58,7 +57,10 @@ func (c *RealConsumer) Run(ctx context.Context) error {
 			if err != nil {
 				log.Printf("bad message: %v (offset=%d)", err, rec.Offset)
 				// Decide if you want to DLQ instead of committing
-				c.cl.CommitRecords(ctx, rec)
+				err := c.cl.CommitRecords(ctx, rec)
+				if err != nil {
+					log.Printf("Found error when committing kafka records %v.", err)
+				}
 				continue
 			}
 
@@ -68,7 +70,10 @@ func (c *RealConsumer) Run(ctx context.Context) error {
 				continue // rely on idempotency for redelivery
 			}
 
-			c.cl.CommitRecords(ctx, rec)
+			commitErr := c.cl.CommitRecords(ctx, rec)
+			if commitErr != nil {
+				log.Printf("Found error when committing kafka records %v.", err)
+			}
 		}
 	}
 }

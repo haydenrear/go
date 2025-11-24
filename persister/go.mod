@@ -2,11 +2,8 @@ module persister
 
 go 1.25
 
-replace github.com/haydenrear/lib => ../lib
-
 require (
 	github.com/containerd/containerd v1.7.29
-	github.com/haydenrear/lib v0.0.0-00010101000000-000000000000
 	github.com/lib/pq v1.10.9
 	github.com/pgvector/pgvector-go v0.3.0
 	github.com/segmentio/kafka-go v0.4.47

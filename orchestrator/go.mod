@@ -2,7 +2,6 @@ module github.com/haydenrear/orchestrator
 
 go 1.25
 
-replace github.com/haydenrear/lib => ../lib
 
 require (
 	github.com/twmb/franz-go v1.20.3 // or latest
@@ -14,7 +13,6 @@ require (
 require (
 	dario.cat/mergo v1.0.2
 	github.com/google/wire v0.7.0
-	github.com/haydenrear/lib v0.0.0-00010101000000-000000000000
 	go.yaml.in/yaml/v3 v3.0.4
 	helm.sh/helm/v3 v3.19.0
 )

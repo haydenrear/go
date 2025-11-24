@@ -8,12 +8,11 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"persister/config"
 	"sync"
 	"syscall"
 	"time"
 
-	_ "github.com/containerd/containerd/services/server/config"
-	configLib "github.com/haydenrear/lib"
 	"github.com/lib/pq"
 	"github.com/pgvector/pgvector-go"
 	"github.com/segmentio/kafka-go"
@@ -578,7 +577,7 @@ func main() {
 		configFile = "resources/persister.toml"
 	}
 	persister := PersisterConfig{}
-	err := configLib.LoadConfig(configFile, persister)
+	err := config.LoadConfig(configFile, persister)
 
 	if err != nil {
 		log.Fatalf("Failed to initialize configuration properties: %v", err)

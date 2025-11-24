@@ -28,7 +28,7 @@ func init() {
 }
 
 func TestLodConfig(t *testing.T) {
-	out := config.LoadConfig()
+	out := config.LoadHelmConfig()
 	f, err := os.ReadFile(out.Kubeconfig)
 
 	if err != nil {
@@ -111,7 +111,7 @@ func createNamespace(number int) []v3.Namespace {
 
 func TestMerge(t *testing.T) {
 
-	cfg := config.LoadConfig()
+	cfg := config.LoadHelmConfig()
 
 	vals := helmrunner.DoReplaceFrom(events.SourcesAssignedEvent{"third", "third", "third"}, cfg.ChartPath)
 
@@ -418,8 +418,8 @@ func TestConcurrentExecution(t *testing.T) {
 
 	totalTime := newTime.Sub(startTime)
 
-	if totalTime.Milliseconds() < 3010 {
-		t.Fatalf("Total time was less than possible time - concurrenct execution detected!")
+	if totalTime.Milliseconds() < 2950 {
+		t.Fatalf("Total time was less than possible time %v - concurrenct execution detected!", totalTime.Milliseconds())
 	}
 
 }

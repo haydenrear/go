@@ -6,13 +6,12 @@ import (
 	"os"
 	"time"
 
-	configLib "github.com/haydenrear/lib"
 	"github.com/haydenrear/orchestrator/internal/events"
 )
 
 type HelmConfig struct {
 	Kubeconfig        string        `env:"KUBE_CONFIG`
-	ChartPath         string        `env:"DB_PORT"`
+	ChartPath         string        `env:"CHART_PATH"`
 	KafkaBrokers      []string      `env:"KAFKA_BROKERS"`
 	KafkaGroup        string        `env:"KAFKA_GROUP"`
 	KafkaTopic        string        `env:"KAFKA_TOPIC"`
@@ -85,10 +84,10 @@ func (jc *JanitorConfig) Normalize() {
 // NewHelmConfig creates a HelmConfig by loading from environment
 // This constructor is used by go-ioc for dependency injection
 func NewHelmConfig() *HelmConfig {
-	return LoadConfig()
+	return LoadHelmConfig()
 }
 
-func LoadConfig() *HelmConfig {
+func LoadHelmConfig() *HelmConfig {
 	configFile := os.Getenv("ORCHESTRATOR_CONFIG")
 
 	if configFile == "" {
@@ -96,7 +95,7 @@ func LoadConfig() *HelmConfig {
 	}
 
 	h := HelmConfig{}
-	err := configLib.LoadConfig(configFile, &h)
+	err := LoadConfig(configFile, &h)
 	if err != nil {
 		log.Fatalf("Failed to initialize configuration properties: %v", err)
 	}

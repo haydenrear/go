@@ -7,6 +7,7 @@ COPY go.mod ./
 
 # Copy source code
 COPY main.go .
+COPY config ./config
 
 # Download dependencies
 RUN go mod download
