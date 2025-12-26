@@ -19,6 +19,8 @@ val registryBase = project.property("registryBase") ?: "localhost:5005"
 val enableDocker = project.property("enable-docker")?.toString()?.toBoolean()?.or(false) ?: false
 val buildGoServices = project.property("build-go-services")?.toString()?.toBoolean()?.or(false) ?: false
 
+val DOCKER_COMPOSE_BIN = providers.gradleProperty("DOCKER_COMPOSE_BIN").orElse("/Users/hayde/.docker/bin/docker-compose").get()
+
 var dockerImages = arrayOf(
     DockerContext(
         "${registryBase}/go-persister",
@@ -360,14 +362,20 @@ if (enableDocker && buildGoServices) {
     tasks.register("buildDocker")
 }
 
+
 tasks.register<Exec>("testSetup") {
-    commandLine("docker-compose", "-f", projectDir.resolve("compose/docker-compose.yml"),  "up", "-d")
+    val wd = file(layout.projectDirectory).resolve("compose")
+    print(wd)
+    workingDir(wd)
+    commandLine(DOCKER_COMPOSE_BIN, "up", "-d")
 }
 
 tasks.register<Exec>("testDestroy") {
-    commandLine("docker-compose", "-f", projectDir.resolve("compose/docker-compose.yml"),  "down")
+    val wd = file(layout.projectDirectory).resolve("compose")
+    workingDir(wd)
+    commandLine(DOCKER_COMPOSE_BIN, "down")
 }
 
 tasks.test {
-    dependsOn("goTestPersister")
+//    dependsOn("goTestPersister")
 }

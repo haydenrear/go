@@ -16,7 +16,7 @@ import (
 func getTestDB(t *testing.T) *sql.DB {
 	dbConnStr := os.Getenv("DATABASE_URL")
 	if dbConnStr == "" {
-		dbConnStr = "user=postgres password=postgres dbname=commit_diff_context host=localhost port=5419 sslmode=disable"
+		dbConnStr = "user=postgres password=postgres dbname=postgres host=localhost port=5419 sslmode=disable"
 	}
 
 	db, err := sql.Open("postgres", dbConnStr)
